@@ -149,6 +149,24 @@ services:
       postgres:
         condition: service_started
 
+  web:
+    profiles: ["core", "web"]
+    image: oda-web:local
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      network: ${DOCKER_BUILD_NETWORK:-default}
+      args:
+        VITE_PUBLIC_BASE_URL: ${VITE_PUBLIC_BASE_URL:-http://localhost:3000}
+    container_name: oda_web
+    restart: unless-stopped
+    init: true
+    environment:
+      API_INTERNAL_URL: ${DOCKER_WEB_API_URL:-http://api:3000}
+    ports:
+      - "${WEB_BIND_IP:-127.0.0.1}:${WEB_PORT:-4000}:4000"
+    stop_grace_period: 30s
+
   langchain:
     profiles: ["core"]
     image: oda-langchain:local

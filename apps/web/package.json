@@ -11,12 +11,14 @@
     "test:ai:browser": "node --test tests/ai-browser.cjs",
     "test:api-config": "node --test tests/api-base-url.test.cjs",
     "build": "vite build",
+    "start": "node server.mjs",
     "preview": "vite preview",
     "lint": "eslint",
     "format": "prettier --write . && eslint --fix",
     "check": "prettier --check ."
   },
   "dependencies": {
+    "@hono/node-server": "1.19.11",
     "@oda/shared-types": "workspace:*",
     "@radix-ui/react-checkbox": "^1.2.2",
     "@radix-ui/react-hover-card": "^1.1.10",
@@ -40,6 +42,7 @@
     "@tanstack/store": "latest",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "hono": "4.12.25",
     "lucide-react": "^0.577.0",
     "marked": "^15.0.8",
     "react": "^19.2.0",

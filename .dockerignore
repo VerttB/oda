@@ -16,4 +16,6 @@ docs
 apps/api/static
 apps/scraper/data
 apps/scraper/storage
+**/.tanstack
+apps/web/public/modelos-oda/*.md
 

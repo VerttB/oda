@@ -347,6 +347,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@hono/node-server':
+        specifier: 1.19.11
+        version: 1.19.11(hono@4.12.25)
       '@oda/shared-types':
         specifier: workspace:*
         version: link:../../shared/shared-types
@@ -416,6 +419,9 @@ importers:
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
+      hono:
+        specifier: 4.12.25
+        version: 4.12.25
       lucide-react:
         specifier: ^0.577.0
         version: 0.577.0(react@19.2.7)

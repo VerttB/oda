@@ -49,3 +49,42 @@ test('imagens externas preservam a URL e ausência de foto permite usar iniciais
     assert.equal(getApiAssetUrl(asset, '/api'), undefined);
   }
 });
+
+function loadApiConfig(viteEnv, internalUrl) {
+  const configSource = readFileSync(path.join(__dirname, '../src/api/config.ts'), 'utf8')
+    .replaceAll('import.meta.env', 'viteEnv');
+  const compiledConfig = ts.transpileModule(configSource, { compilerOptions: { module: ts.ModuleKind.CommonJS } });
+  const configModule = { exports: {} };
+  runInNewContext(compiledConfig.outputText, {
+    exports: configModule.exports,
+    viteEnv,
+    process: { env: { API_INTERNAL_URL: internalUrl } },
+    require: (name) => {
+      assert.equal(name, './base-url');
+      return apiModule.exports;
+    },
+  });
+  return configModule.exports;
+}
+
+test('SSR usa a API interna e mantém imagens e endereço público fora da rede Docker', () => {
+  const config = loadApiConfig({ SSR: true, DEV: false, VITE_PUBLIC_BASE_URL: 'https://oda.example/oda/v1' }, 'http://api:3000');
+  assert.equal(config.API_BASE_URL, 'http://api:3000/v1');
+  assert.equal(config.PUBLIC_API_BASE_URL, 'https://oda.example/oda/v1');
+  assert.equal(config.API_ASSET_BASE_URL, 'https://oda.example/oda');
+});
+
+test('navegador em produção consulta o endereço público da API', () => {
+  const config = loadApiConfig({ SSR: false, DEV: false, VITE_PUBLIC_BASE_URL: 'https://oda.example/oda' }, 'http://api:3000');
+  assert.equal(config.API_BASE_URL, 'https://oda.example/oda/v1');
+  assert.equal(config.API_ASSET_BASE_URL, 'https://oda.example/oda');
+});
+
+test('desenvolvimento mantém o proxy local e SSR pode usar a URL pública', () => {
+  const env = { DEV: true, VITE_PUBLIC_BASE_URL: 'http://localhost:3000' };
+  const client = loadApiConfig({ ...env, SSR: false }, 'http://api:3000');
+  assert.equal(client.API_BASE_URL, '/api/v1');
+  assert.equal(client.API_ASSET_BASE_URL, '/api');
+  const server = loadApiConfig({ ...env, SSR: true });
+  assert.equal(server.API_BASE_URL, 'http://localhost:3000/v1');
+});
