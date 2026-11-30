@@ -19,7 +19,7 @@ export const ResearchersTopInstitutionsBand: FC<
           <span className="text-[11px] font-bold uppercase tracking-wider text-secondary md:text-xs">
             Por formação:
           </span>
-          {metrics.byDegree.slice(0, 5).map((item) => (
+          {metrics.byDegree.map((item) => (
             <span
               key={item.degree}
               className="rounded bg-surface px-2 py-1 font-medium text-secondary"
@@ -33,7 +33,7 @@ export const ResearchersTopInstitutionsBand: FC<
           <span className="text-[11px] font-bold uppercase tracking-wider text-secondary md:text-xs">
             Por tipo:
           </span>
-          {metrics.byType.slice(0, 5).map((item) => (
+          {metrics.byType.map((item) => (
             <span
               key={item.type}
               className="rounded bg-primary-light px-2 py-1 font-medium text-primary"

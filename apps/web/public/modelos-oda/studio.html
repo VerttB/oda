@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="pt-BR" data-type="software">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Oito propostas de interface para o Observatório de Dados Abertos.">
+  <meta name="page-type" content="software"><meta name="site-kind" content="software">
+  <title>ODA | Laboratório de interfaces</title>
+  <link rel="stylesheet" href="./studio.css">
+  <link rel="stylesheet" href="./convergencia.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@500&display=swap" rel="stylesheet">
+  <script src="./studio.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#preview">Ir para a prévia</a>
+  <header class="gallery-bar">
+    <div class="gallery-title"><strong>ODA</strong><span>Laboratório de interfaces</span></div>
+    <div class="gallery-controls"><label>Tela<select id="screen-select" aria-label="Escolher tela"></select></label><label>Dados<select id="data-select"><option value="demo">Demonstração</option><option value="worst">Casos extremos</option><option value="empty">Vazio</option><option value="one">Um registro</option><option value="huge">Mil registros</option></select></label></div>
+    <nav class="direction-picker" aria-label="Propostas visuais"><button data-direction="marinho" aria-pressed="true">Marinho</button><button data-direction="atlas" aria-pressed="false">Atlas</button><button data-direction="linha" aria-pressed="false">Linha</button><button data-direction="nucleo" aria-pressed="false">Núcleo</button><button data-direction="horizonte" aria-pressed="false">Horizonte</button><button data-direction="convergencia" aria-pressed="false">Convergência</button><button data-direction="registro" aria-pressed="false">Registro</button><button data-direction="panorama" aria-pressed="false">Panorama</button></nav>
+  </header>
+  <div class="demo-notice">Protótipos de interface. Dados demonstrativos; operações administrativas não são executadas.</div>
+  <main id="preview" class="preview direction-marinho"><noscript>Ative o JavaScript para explorar as propostas. <a href="./index.html">Abrir os estudos iniciais</a>.</noscript></main>
+</body>
+</html>

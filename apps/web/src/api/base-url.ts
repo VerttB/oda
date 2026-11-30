@@ -9,3 +9,14 @@ export function getApiUrls(configuredBaseUrl: string) {
   }
   return { rootUrl, apiUrl: `${rootUrl}/v1` }
 }
+
+export function getApiAssetUrl(
+  assetUrl: string | null | undefined,
+  assetBaseUrl: string,
+) {
+  const url = assetUrl?.trim()
+  if (!url) return undefined
+  if (/^(?:https?:)?\/\//i.test(url)) return url
+
+  return `${assetBaseUrl.replace(/\/+$/, '')}/${url.replace(/^\/+/, '')}`
+}

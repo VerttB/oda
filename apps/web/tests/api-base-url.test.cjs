@@ -9,7 +9,7 @@ const source = readFileSync(path.join(__dirname, '../src/api/base-url.ts'), 'utf
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } });
 const apiModule = { exports: {} };
 runInNewContext(compiled.outputText, { exports: apiModule.exports });
-const { getApiUrls } = apiModule.exports;
+const { getApiUrls, getApiAssetUrl } = apiModule.exports;
 
 test('acrescenta /v1 uma vez, com ou sem versão e barra final na configuração', () => {
   for (const base of ['https://oda.example', 'https://oda.example/', 'https://oda.example/v1', ' https://oda.example/v1/ ']) {
@@ -33,4 +33,19 @@ test('proxy local usa /api/v1 nas consultas e /api/static nas imagens', () => {
 
 test('configuração vazia continua produzindo erro claro', () => {
   assert.throws(() => getApiUrls('  '), /VITE_PUBLIC_BASE_URL/);
+});
+
+test('imagens relativas usam a raiz dos arquivos estáticos, preservando o prefixo do proxy', () => {
+  for (const asset of ['/static/foto.jpg', 'static/foto.jpg', ' static/foto.jpg ']) {
+    assert.equal(getApiAssetUrl(asset, '/api'), '/api/static/foto.jpg');
+    assert.equal(getApiAssetUrl(asset, 'https://oda.example/oda/'), 'https://oda.example/oda/static/foto.jpg');
+  }
+});
+
+test('imagens externas preservam a URL e ausência de foto permite usar iniciais', () => {
+  assert.equal(getApiAssetUrl('https://images.example/foto.jpg', '/api'), 'https://images.example/foto.jpg');
+  assert.equal(getApiAssetUrl('//images.example/foto.jpg', '/api'), '//images.example/foto.jpg');
+  for (const asset of [null, undefined, '', '   ']) {
+    assert.equal(getApiAssetUrl(asset, '/api'), undefined);
+  }
 });

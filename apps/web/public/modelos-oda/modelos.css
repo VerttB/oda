@@ -1,0 +1,78 @@
+/* Hallmark · scope: app screen · theme: Almanac adapted to ODA · signature: research discovery · v2.0.0 */
+/* Critique: the alternatives change the spatial hierarchy while preserving familiar navigation. */
+html, body { margin: 0; overflow-x: clip; }
+body { font-family: var(--font); color: var(--ink); background: var(--paper); }
+* { box-sizing: border-box; }
+a { color: inherit; text-decoration: none; }
+button, input { font: inherit; }
+button, a { -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.comparison { background: var(--ink); color: var(--inverse); min-height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 12px max(24px, calc((100% - var(--container)) / 2)); }
+.comparison nav, .site-header nav { display: flex; align-items: center; flex-wrap: wrap; gap: 24px; }
+.comparison a { padding: 8px 0; border-bottom: 2px solid transparent; }
+.comparison a[aria-current="page"] { border-color: var(--inverse); }
+.concept { display: flex; flex-direction: column; min-height: calc(100vh - 56px); }
+.concept.is-active { display: flex; flex-direction: column; }
+body.has-script .concept:not(.is-active) { display: none; }
+.shell { width: min(calc(100% - 48px), var(--container)); margin-inline: auto; }
+.site-header { min-height: 92px; display: flex; align-items: center; justify-content: space-between; gap: 28px; border-bottom: 1px solid var(--rule); }
+.brand { font-size: 26px; font-weight: 750; display: flex; align-items: center; gap: 16px; }
+.brand span { max-width: 145px; font-size: 12px; font-weight: 500; line-height: 1.3; }
+.site-header nav, .site-footer, .comparison { font-size: 14px; }
+.site-header a:hover, .site-footer a:hover, .workbench-search > a:hover { color: var(--teal); text-decoration: underline; }
+h1, h2, p { margin: 0; }
+h1 { max-width: 18ch; min-width: 0; overflow-wrap: break-word; font-size: 54px; line-height: 1.1; letter-spacing: 0; text-wrap: balance; }
+h2 { font-size: 20px; line-height: 1.3; }
+p { color: var(--muted); line-height: 1.6; }
+.site-footer { margin-top: auto; padding-block: 24px; display: flex; gap: 24px; flex-wrap: wrap; justify-content: space-between; border-top: 1px solid var(--rule); }
+.search-main { padding-block: 72px 80px; }
+.search-intro p, .index-intro p, .workbench-title p { margin-top: 16px; max-width: 55ch; font-size: 18px; }
+.search-form { max-width: 720px; margin-top: 40px; }
+label { display: block; margin-bottom: 8px; font-size: 14px; font-weight: 650; }
+.search-row { display: flex; gap: 8px; }
+input { min-width: 0; min-height: 52px; flex: 1; padding: 0 16px; color: var(--ink); background: var(--sheet); border: 1px solid var(--muted); border-radius: 4px; }
+button, .primary-link { border: 1px solid var(--teal); border-radius: 4px; background: var(--teal); color: var(--inverse); padding: 16px 24px; font-weight: 650; cursor: pointer; white-space: nowrap; }
+button:disabled, input:disabled { opacity: 0.6; cursor: not-allowed; background: var(--wash); color: var(--muted); }
+button:hover, .primary-link:hover { background: var(--teal-dark); }
+button:active, .primary-link:active { background: var(--ink); }
+.search-destinations { margin-top: 80px; }
+.search-destinations > p { margin-bottom: 16px; font-weight: 650; color: var(--ink); }
+.destination-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 2px solid var(--ink); }
+.destination-row a { padding: 24px 20px 24px 0; border-bottom: 1px solid var(--rule); }
+.destination-row strong, .destination-row span { display: block; }
+.destination-row span { margin-top: 8px; color: var(--muted); line-height: 1.5; }
+.destination-row a:hover strong, .index-list a:hover, .workbench-links a:hover { color: var(--teal); }
+.concept-index { background: var(--wash); }
+.index-main { padding-block: 84px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 88px; align-items: start; }
+.index-intro .primary-link { display: inline-block; margin-top: 32px; }
+.index-list { border-top: 2px solid var(--ink); }
+.index-list h2 { padding: 20px 0; }
+.index-list a { display: flex; justify-content: space-between; gap: 20px; border-top: 1px solid var(--rule); padding: 24px 0; font-size: 22px; font-weight: 650; }
+.index-list small { display: block; color: var(--muted); font-size: 15px; font-weight: 400; margin-top: 8px; }
+.workbench-main { padding-block: 72px 88px; }
+.workbench-title { display: flex; align-items: end; justify-content: space-between; gap: 28px; padding-bottom: 48px; }
+.workbench-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); border-top: 2px solid var(--ink); }
+.workbench-search { padding: 32px 40px 36px 0; }
+.workbench-search form { margin-top: 28px; }
+.workbench-search > a { display: inline-block; margin-top: 24px; color: var(--teal); text-decoration: underline; }
+.workbench-links { padding: 32px 0 0 40px; border-left: 1px solid var(--rule); }
+.workbench-links a { display: flex; justify-content: space-between; gap: 16px; padding: 20px 0; border-bottom: 1px solid var(--rule); }
+.workbench-links span { color: var(--muted); text-align: right; }
+@media (max-width: 720px) {
+  .comparison { align-items: flex-start; flex-direction: column; gap: 8px; }
+  .comparison nav { gap: 20px; }
+  .shell { width: calc(100% - 32px); }
+  .site-header { padding-block: 20px; align-items: flex-start; flex-direction: column; gap: 16px; }
+  .site-header nav { gap: 16px; }
+  h1 { font-size: 36px; }
+  .search-main, .workbench-main { padding-block: 48px 64px; }
+  .search-destinations { margin-top: 48px; }
+  .destination-row, .index-main, .workbench-grid { grid-template-columns: minmax(0, 1fr); }
+  .index-main { padding-block: 48px 64px; gap: 48px; }
+  .workbench-title { align-items: flex-start; flex-direction: column; }
+  .workbench-search { padding: 28px 0; }
+  .workbench-links { border-left: 0; border-top: 1px solid var(--rule); padding: 28px 0 0; }
+  .workbench-links a { flex-direction: column; gap: 8px; }
+  .workbench-links span { text-align: left; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto; } }

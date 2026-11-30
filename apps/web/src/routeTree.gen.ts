@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as IaRouteImport } from './routes/ia'
+import { Route as PrototiposVisuaisRouteImport } from './routes/prototipos-visuais'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as DemoTanstackQueryRouteImport } from './routes/demo/tanstack-query'
 import { Route as DocsIndexRouteImport } from './routes/docs/index'
@@ -37,6 +38,11 @@ const AboutRoute = AboutRouteImport.update({
 const IaRoute = IaRouteImport.update({
   id: '/ia',
   path: '/ia',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrototiposVisuaisRoute = PrototiposVisuaisRouteImport.update({
+  id: '/prototipos-visuais',
+  path: '/prototipos-visuais',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminIndexRoute = AdminIndexRouteImport.update({
@@ -99,6 +105,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/ia': typeof IaRoute
+  '/prototipos-visuais': typeof PrototiposVisuaisRoute
   '/demo/tanstack-query': typeof DemoTanstackQueryRoute
   '/docs/endpoint': typeof DocsEndpointRoute
   '/docs/filtros': typeof DocsFiltrosRoute
@@ -115,6 +122,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/ia': typeof IaRoute
+  '/prototipos-visuais': typeof PrototiposVisuaisRoute
   '/demo/tanstack-query': typeof DemoTanstackQueryRoute
   '/docs/endpoint': typeof DocsEndpointRoute
   '/docs/filtros': typeof DocsFiltrosRoute
@@ -132,6 +140,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/ia': typeof IaRoute
+  '/prototipos-visuais': typeof PrototiposVisuaisRoute
   '/demo/tanstack-query': typeof DemoTanstackQueryRoute
   '/docs/endpoint': typeof DocsEndpointRoute
   '/docs/filtros': typeof DocsFiltrosRoute
@@ -150,6 +159,7 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/ia'
+    | '/prototipos-visuais'
     | '/demo/tanstack-query'
     | '/docs/endpoint'
     | '/docs/filtros'
@@ -166,6 +176,7 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/ia'
+    | '/prototipos-visuais'
     | '/demo/tanstack-query'
     | '/docs/endpoint'
     | '/docs/filtros'
@@ -182,6 +193,7 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/ia'
+    | '/prototipos-visuais'
     | '/demo/tanstack-query'
     | '/docs/endpoint'
     | '/docs/filtros'
@@ -199,6 +211,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AboutRoute: typeof AboutRoute
   IaRoute: typeof IaRoute
+  PrototiposVisuaisRoute: typeof PrototiposVisuaisRoute
   DemoTanstackQueryRoute: typeof DemoTanstackQueryRoute
   DocsEndpointRoute: typeof DocsEndpointRoute
   DocsFiltrosRoute: typeof DocsFiltrosRoute
@@ -233,6 +246,13 @@ declare module '@tanstack/react-router' {
       path: '/ia'
       fullPath: '/ia'
       preLoaderRoute: typeof IaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/prototipos-visuais': {
+      id: '/prototipos-visuais'
+      path: '/prototipos-visuais'
+      fullPath: '/prototipos-visuais'
+      preLoaderRoute: typeof PrototiposVisuaisRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/': {
@@ -319,6 +339,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AboutRoute: AboutRoute,
   IaRoute: IaRoute,
+  PrototiposVisuaisRoute: PrototiposVisuaisRoute,
   DemoTanstackQueryRoute: DemoTanstackQueryRoute,
   DocsEndpointRoute: DocsEndpointRoute,
   DocsFiltrosRoute: DocsFiltrosRoute,

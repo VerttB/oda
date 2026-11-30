@@ -1,0 +1,16 @@
+/* Hallmark · scope: app screen · theme: Almanac adapted to ODA · signature: research discovery · v2.0.0 */
+/* Critique: three distinct discovery layouts share real routes and a restrained palette. */
+:root {
+  --ink: #142b31;
+  --muted: #52676b;
+  --paper: #f5faf9;
+  --sheet: #f9fcfb;
+  --wash: #e4f0ee;
+  --rule: #b9cbc8;
+  --teal: #00687a;
+  --teal-dark: #004e5c;
+  --focus: #a73958;
+  --inverse: #f8fcfb;
+  --font: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --container: 1240px;
+}

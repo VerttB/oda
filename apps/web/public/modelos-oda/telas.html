@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Comparação de propostas de interface para as telas do ODA.">
+  <title>Galeria de telas | ODA</title>
+  <link rel="stylesheet" href="./telas.css">
+  <script src="./telas.js" defer></script>
+</head>
+<body>
+  <header class="gallery-bar">
+    <div class="gallery-title"><strong>ODA</strong><span>Estudos de interface</span></div>
+    <div class="gallery-controls">
+      <label>Tela <select id="screen-select" aria-label="Escolher tela"></select></label>
+      <fieldset><legend>Proposta</legend><div class="direction-picker"><button type="button" data-direction="clara" aria-pressed="true">Clara</button><button type="button" data-direction="editorial" aria-pressed="false">Editorial</button><button type="button" data-direction="compacta" aria-pressed="false">Compacta</button></div></fieldset>
+    </div>
+  </header>
+  <div class="demo-notice">Estudo visual com dados ilustrativos. Nenhuma operação administrativa é executada.</div>
+  <main id="preview" class="preview direction-clara" aria-live="polite">
+    <noscript>Ative o JavaScript para comparar as telas e propostas visuais.</noscript>
+  </main>
+</body>
+</html>

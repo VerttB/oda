@@ -1,4 +1,5 @@
 import { API_BASE_URL, API_ASSET_BASE_URL } from '#/api/config'
+import { getApiAssetUrl } from '#/api/base-url'
 import type { SortOrder } from '#/api/sorting'
 import type { ResearcherItem } from '#/core/interfaces'
 import type {
@@ -59,18 +60,6 @@ export type ResearchersMetrics = {
   }[]
 }
 
-function normalizeApiAssetUrl(url?: string | null) {
-  if (!url) {
-    return undefined
-  }
-
-  if (url.startsWith('/')) {
-    return `${API_ASSET_BASE_URL}${url}`
-  }
-
-  return url
-}
-
 function getInitials(name: string) {
   return name
     .split(/\s+/)
@@ -81,7 +70,7 @@ function getInitials(name: string) {
 }
 
 function getDegreeLabel(value?: string | null) {
-  switch (value) {
+  switch (value?.trim().toUpperCase()) {
     case 'GRADUACAO':
       return 'Graduação'
     case 'ESPECIALIZACAO':
@@ -98,7 +87,7 @@ function getDegreeLabel(value?: string | null) {
 }
 
 function getResearcherTypeLabel(value?: string | null) {
-  switch (value) {
+  switch (value?.trim().toUpperCase()) {
     case 'TECNICO':
       return 'Técnico'
     case 'ESTUDANTE':
@@ -108,7 +97,7 @@ function getResearcherTypeLabel(value?: string | null) {
     case 'COLABORADOR_ESTRANGEIRO':
       return 'Colaborador estrangeiro'
     default:
-      return 'Pesquisador'
+      return 'Tipo não informado'
   }
 }
 
@@ -142,12 +131,12 @@ function getResearchersFromResponse(
 
 function mapResearcher(researcher: PesquisadorResumoResponse): ResearcherItem {
   const name = researcher.nome ?? 'Pesquisador sem nome'
-  const avatar = normalizeApiAssetUrl(researcher.imageUrl)
+  const avatar = getApiAssetUrl(researcher.imageUrl, API_ASSET_BASE_URL)
 
   return {
     id: researcher.id,
     name,
-    institution: 'Instituição não informada',
+    institution: '',
     degree: getDegreeLabel(researcher.formacaoAcademica),
     title: getResearcherTypeLabel(researcher.tipo),
     isActive: true,

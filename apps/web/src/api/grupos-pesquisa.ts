@@ -1,4 +1,5 @@
 import { API_BASE_URL, API_ASSET_BASE_URL } from '#/api/config'
+import { getApiAssetUrl } from '#/api/base-url'
 import type { SortOrder } from '#/api/sorting'
 import type {
   Author,
@@ -60,15 +61,7 @@ function isPresent<T>(value: T | null | undefined): value is T {
 }
 
 function normalizeApiAssetUrl(url?: string | null) {
-  if (!url) {
-    return DEFAULT_AVATAR
-  }
-
-  if (url.startsWith('/')) {
-    return `${API_ASSET_BASE_URL}${url}`
-  }
-
-  return url
+  return getApiAssetUrl(url, API_ASSET_BASE_URL) ?? DEFAULT_AVATAR
 }
 
 function normalizeExternalUrl(url?: string | null) {

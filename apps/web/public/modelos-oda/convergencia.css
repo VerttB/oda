@@ -1,0 +1,178 @@
+/* Hallmark · scope: app screen · theme: Convergencia · signature: metadata hierarchy · v2.0.0 */
+/* Critique: highlights follow relevant fields and actual interaction; data stays still while being read. */
+:root {
+  --cg-paper: #eef3f8;
+  --cg-well: #edf4fa;
+  --cg-key: #174572;
+  --cg-rule: #b3cce1;
+  --cg-light: #f6fbff;
+  --cg-reflection: linear-gradient(100deg, #dcebf8, #fcfdff 52%, #dcebf8);
+  --cg-button-reflection: linear-gradient(115deg, #ffffff00 30%, #ffffff24 60%, #ffffff00 85%);
+  --cg-header: linear-gradient(105deg, #122a49, #1c4167);
+  --cg-shadow: 0 4px 18px #16395c0d;
+  --cg-button-shadow: 0 3px 9px #193c6924;
+  --cg-header-line: #a0c7e6;
+  --cg-focus: #f1f8ff;
+  --cg-feedback-time: 160ms;
+  --cg-intro-time: 220ms;
+}
+
+.direction-convergencia { background: var(--cg-paper); }
+.direction-convergencia .app-header {
+  background: var(--cg-header);
+  border-bottom: 1px solid var(--cg-header-line);
+}
+.direction-convergencia .app-header button:focus-visible { outline-color: var(--cg-focus); }
+.direction-convergencia .page-title h1::after {
+  content: '';
+  display: block;
+  width: 44px;
+  height: 3px;
+  margin-top: 16px;
+  background: var(--blue);
+  border-radius: 1px;
+}
+.direction-convergencia .research-record,
+.direction-convergencia .panel,
+.direction-convergencia .filters,
+.direction-convergencia .stat,
+.direction-convergencia .detail-metadata {
+  position: relative;
+  box-shadow: var(--cg-shadow);
+}
+.direction-convergencia .research-record::before,
+.direction-convergencia .analytics > .panel::before,
+.direction-convergencia .detail-metadata::before {
+  content: '';
+  position: absolute;
+  inset: 0 12px auto;
+  height: 2px;
+  background: var(--cg-reflection);
+  pointer-events: none;
+}
+.direction-convergencia .record-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+.direction-convergencia .record-heading h3 { flex: 1; min-width: 0; }
+.direction-convergencia .record-heading .record-link { line-height: 1.6; }
+.direction-convergencia .record-byline { margin-top: 12px; }
+.direction-convergencia .record-open,
+.direction-convergencia .copy-doi {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--cg-key);
+}
+.direction-convergencia .record-open svg,
+.direction-convergencia .copy-doi svg,
+.direction-convergencia .metadata-icon {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  flex-shrink: 0;
+}
+.direction-convergencia .metadata dt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.direction-convergencia .metadata-icon { width: 15px; height: 15px; color: var(--blue); }
+.direction-convergencia .metadata-item[data-priority="high"] dd {
+  color: var(--cg-key);
+  font-size: 20px;
+  line-height: 1.4;
+}
+.direction-convergencia .metadata-item[data-identifier="true"] {
+  background: var(--cg-well);
+  border-radius: 5px;
+  padding: 12px 16px;
+}
+.direction-convergencia .metadata-item[data-identifier="true"] dd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.direction-convergencia .metadata-value { min-width: 0; overflow-wrap: anywhere; }
+.direction-convergencia .metadata .copy-status { display: block; min-height: 1lh; font-size: 11px; color: var(--muted); }
+.direction-convergencia .detail-metadata {
+  border-top: 2px solid var(--cg-rule);
+  background: var(--surface);
+}
+.direction-convergencia .stat:first-child {
+  background: var(--nav);
+  color: var(--inverse);
+  border-color: var(--nav);
+}
+.direction-convergencia .stat:first-child span,
+.direction-convergencia .stat:first-child small { color: var(--inverse); }
+.direction-convergencia .stat:last-child strong { color: var(--red); }
+.direction-convergencia .stat strong { font-size: 30px; font-variant-numeric: tabular-nums; }
+.direction-convergencia .admin-nav {
+  background: var(--cg-header);
+  border: 1px solid var(--nav);
+}
+.direction-convergencia .admin-nav button.active {
+  background: var(--cg-light);
+  color: var(--nav);
+}
+.direction-convergencia .button:not(.secondary):not(:disabled) {
+  position: relative;
+  isolation: isolate;
+  box-shadow: var(--cg-button-shadow);
+}
+.direction-convergencia .button:not(.secondary)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--cg-button-reflection);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--cg-feedback-time) var(--ease-out);
+}
+.direction-convergencia .research-record::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border: 1px solid var(--cg-rule);
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--cg-feedback-time) var(--ease-out);
+}
+.direction-convergencia .research-record:focus-within::after { opacity: 1; transition: none; }
+@media (hover: hover) and (pointer: fine) {
+  .direction-convergencia .button:not(.secondary):enabled:hover::after { opacity: 1; }
+  .direction-convergencia .research-record:has(.record-link:hover)::after,
+  .direction-convergencia .research-record:has(.record-open:hover)::after { opacity: 1; }
+  .direction-convergencia .record-open:hover,
+  .direction-convergencia .copy-doi:hover { background: var(--cg-well); border-color: var(--cg-rule); }
+}
+body[data-input="keyboard"] .direction-convergencia button::after,
+body[data-input="keyboard"] .direction-convergencia .research-record::after { transition: none; }
+.direction-convergencia .button:disabled::after { display: none; }
+@media (max-width: 760px) {
+  .direction-convergencia .record-heading { gap: 12px; }
+  .direction-convergencia .metadata-item[data-priority="high"] dd { font-size: 18px; }
+  .direction-convergencia .metadata-item[data-identifier="true"] { padding: 12px; }
+  .direction-convergencia .metadata-item[data-identifier="true"] dd { gap: 12px; }
+  .direction-convergencia .stat strong { font-size: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .direction-convergencia .button::after,
+  .direction-convergencia .research-record::after { transition-duration: 0ms; }
+}
