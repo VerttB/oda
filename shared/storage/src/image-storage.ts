@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client, type HeadObjectCommandOutput } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { detectImageFormat, imageKeyFromStaticPath, isImageKey } from './image-format';
+import { annotateStorageError } from './operation-error';
 
 export class ImageStorage {
   readonly driver: 'local' | 's3';
@@ -44,20 +45,42 @@ export class ImageStorage {
     if (!isImageKey(key)) throw new Error('Chave de imagem invalida.');
     const sha256 = createHash('sha256').update(body).digest('hex');
     if (skipUnchanged) {
-      try {
-        const previous = await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }),
-          { abortSignal: AbortSignal.timeout(45000) });
-        if (previous.Metadata?.sha256 === sha256 && previous.ContentLength === body.length
-            && previous.ContentType === contentType) return false;
-      } catch (error: any) {
-        if (error.$metadata?.httpStatusCode !== 404) throw error;
+      const previous = await this.readImageMetadata(key);
+      if (previous?.Metadata?.sha256 === sha256 && previous.ContentLength === body.length
+          && previous.ContentType === contentType) return false;
+    }
+    try {
+      await this.client.send(new PutObjectCommand({
+        Bucket: this.bucket, Key: key, Body: body, ContentType: contentType,
+        CacheControl: 'private, max-age=300', Metadata: { sha256 },
+      }), { abortSignal: AbortSignal.timeout(45000) });
+    } catch (error) { throw annotateStorageError(error, 'PUT'); }
+    return true;
+  }
+
+  private async readImageMetadata(key: string): Promise<HeadObjectCommandOutput | undefined> {
+    const input = { Bucket: this.bucket, Key: key };
+    try {
+      return await this.client!.send(new HeadObjectCommand(input), { abortSignal: AbortSignal.timeout(45000) });
+    } catch (error: any) {
+      if (error.$metadata?.httpStatusCode === 404) return undefined;
+      const headers = error.$response?.headers || {};
+      if (error.$metadata?.httpStatusCode !== 403 || headers['cf-mitigated'] === 'challenge'
+          || /text\/html/i.test(headers['content-type'] || '')) {
+        throw annotateStorageError(error, 'HEAD');
       }
     }
-    await this.client.send(new PutObjectCommand({
-      Bucket: this.bucket, Key: key, Body: body, ContentType: contentType,
-      CacheControl: 'private, max-age=300', Metadata: { sha256 },
-    }), { abortSignal: AbortSignal.timeout(45000) });
-    return true;
+    // Alguns proxies alteram HEAD. GET confirma a leitura ou NoSuchKey sem presumir
+    // que 403 significa ausencia. Nao usa Range: o proxy tambem pode alterar esse header.
+    try {
+      const result = await this.client!.send(new GetObjectCommand(input), { abortSignal: AbortSignal.timeout(45000) });
+      const stream = result.Body as { destroy?: () => void } | undefined;
+      stream?.destroy?.(); // Usa apenas os metadados, sem baixar o arquivo inteiro.
+      return result;
+    } catch (error: any) {
+      if (error.$metadata?.httpStatusCode === 404 && error.name === 'NoSuchKey') return undefined;
+      throw annotateStorageError(error, 'GET');
+    }
   }
 
   async saveResearcherImage(lattesId: string, body: Buffer, localDirectory: string): Promise<string> {

@@ -5,6 +5,7 @@ const { tmpdir } = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const { ImageStorage, detectImageFormat, imageKeyFromStaticPath } = require('../dist');
+const { describeStorageError, annotateStorageError } = require('../dist/operation-error');
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aRZkAAAAASUVORK5CYII=', 'base64');
 const id = '1234567890123456';
@@ -62,7 +63,12 @@ test('envio HTTP preserva os bytes e MIME; reexecucao ignora a foto identica e f
   let puts = 0;
   let fail = false;
   const server = http.createServer(async (request, response) => {
-    if (fail) { response.writeHead(403); response.end('<Error><Code>AccessDenied</Code></Error>'); return; }
+    if (fail === request.method) {
+      response.writeHead(403, request.method === 'HEAD'
+        ? { 'content-type': 'text/html', server: 'cloudflare', 'cf-ray': 'fixture-ray', 'cf-mitigated': 'challenge' }
+        : { 'content-type': 'application/xml' });
+      response.end('<Error><Code>AccessDenied</Code></Error>'); return;
+    }
     if (request.method === 'HEAD') {
       response.writeHead(stored ? 200 : 404, stored ? {
         'content-length': stored.body.length, 'content-type': stored.type, 'x-amz-meta-sha256': stored.hash,
@@ -85,12 +91,98 @@ test('envio HTTP preserva os bytes e MIME; reexecucao ignora a foto identica e f
     assert.equal(stored.type, 'image/png');
     await storage.saveResearcherImage(id, png, directory);
     assert.equal(puts, 1);
-    fail = true;
-    await assert.rejects(storage.saveResearcherImage(id, png, directory), /AccessDenied|Unknown/);
+    fail = 'HEAD';
+    await assert.rejects(storage.saveResearcherImage(id, png, directory), error => {
+      assert.equal(error.storageOperation, 'HEAD');
+      assert.equal(error.$metadata.httpStatusCode, 403);
+      assert.ok(describeStorageError(error).includes('cf-mitigated=challenge'));
+      return true;
+    });
     assert.deepEqual(await readFile(path.join(directory, `${id}.png`)), png);
+    fail = 'PUT';
+    await assert.rejects(storage.putImage(`pesquisadores/${id}`, png, 'image/png'), error => {
+      assert.equal(error.storageOperation, 'PUT');
+      assert.equal(error.$metadata.httpStatusCode, 403);
+      return true;
+    });
   } finally {
     storage.destroy(); server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
     await rm(directory, { recursive: true });
+  }
+});
+
+test('diagnostico distingue desafio Cloudflare e permissao S3 sem revelar as chaves', () => {
+  const secret = 'fixture-secret-with+/symbols';
+  const error = annotateStorageError(Object.assign(new Error(`Forbidden ${secret} ${encodeURIComponent(secret)}`), {
+    name: 'Unknown', $metadata: { httpStatusCode: 403 },
+    $response: { headers: { server: 'cloudflare', 'content-type': 'text/html',
+      'cf-ray': 'fixture-ray', 'cf-mitigated': 'challenge' } },
+  }), 'HEAD');
+  const message = describeStorageError(error, { S3_SECRET_KEY: secret });
+  assert.ok(message.includes('operacao=HEAD'));
+  assert.ok(message.includes('HTTP 403'));
+  assert.ok(message.includes('cf-ray=fixture-ray'));
+  assert.ok(message.includes('Cloudflare apresentou um desafio'));
+  assert.ok(!message.includes(secret));
+  assert.ok(!message.includes(encodeURIComponent(secret)));
+  delete error.$response;
+  assert.ok(describeStorageError(error).includes('permissao de leitura'));
+  error.storageOperation = 'PUT';
+  assert.ok(describeStorageError(error).includes('permissao de escrita'));
+});
+
+test('HEAD 403 usa GET para confirmar ausencia ou metadados, e nunca ignora GET negado', async () => {
+  const requests = [];
+  let stored;
+  let denyGet = false;
+  let missingBucket = false;
+  const server = http.createServer(async (request, response) => {
+    requests.push(request.method);
+    if (request.method === 'HEAD') {
+      response.writeHead(403, { 'content-type': 'application/xml', server: 'cloudflare' });
+      response.end(); return;
+    }
+    if (request.method === 'GET') {
+      assert.equal(request.headers.range, undefined);
+      if (denyGet || missingBucket || !stored) {
+        const code = denyGet ? 'AccessDenied' : missingBucket ? 'NoSuchBucket' : 'NoSuchKey';
+        response.writeHead(denyGet ? 403 : 404, { 'content-type': 'application/xml' });
+        response.end(`<Error><Code>${code}</Code><Message>${code}</Message></Error>`); return;
+      }
+      response.writeHead(200, { 'content-length': stored.body.length, 'content-type': 'image/png', 'x-amz-meta-sha256': stored.hash });
+      response.end(stored.body); return;
+    }
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    stored = { body: Buffer.concat(chunks), hash: request.headers['x-amz-meta-sha256'] };
+    response.writeHead(200, { ETag: '"fixture"' }); response.end();
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const storage = new ImageStorage({ ...config, S3_ENDPOINT: `http://127.0.0.1:${server.address().port}` });
+  const key = 'instituicoes/foto.JPG';
+  try {
+    assert.equal(await storage.putImage(key, png, 'image/png', true), true);
+    assert.deepEqual(requests.splice(0), ['HEAD', 'GET', 'PUT']);
+    assert.deepEqual(stored.body, png);
+    assert.equal(await storage.putImage(key, png, 'image/png', true), false);
+    assert.deepEqual(requests.splice(0), ['HEAD', 'GET']);
+    denyGet = true;
+    await assert.rejects(storage.putImage(key, png, 'image/png', true), error => {
+      assert.equal(error.storageOperation, 'GET');
+      assert.equal(error.$metadata.httpStatusCode, 403);
+      return true;
+    });
+    assert.deepEqual(requests.splice(0), ['HEAD', 'GET']);
+    denyGet = false; missingBucket = true;
+    await assert.rejects(storage.putImage(key, png, 'image/png', true), error => {
+      assert.equal(error.name, 'NoSuchBucket');
+      assert.equal(error.storageOperation, 'GET');
+      return true;
+    });
+    assert.deepEqual(requests, ['HEAD', 'GET']);
+  } finally {
+    storage.destroy(); server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
   }
 });

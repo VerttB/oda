@@ -34,6 +34,7 @@ Estas instruções valem para todo o repositório. Pedidos explícitos do usuár
 | `shared/database` | Schema, migrations e acesso ao PostgreSQL |
 | `shared/shared-types` | Contratos compartilhados, tipos e schemas Zod |
 | `shared/queue` | Contratos e configuração compartilhada do BullMQ |
+| `shared/storage` | Armazenamento de imagens no Garage/S3 e URLs assinadas |
 | `scripts` | Ferramentas operacionais e tarefas pontuais |
 
 ## Banco e preservação dos dados
@@ -93,6 +94,8 @@ Estas instruções valem para todo o repositório. Pedidos explícitos do usuár
 - Profiles do Compose selecionam serviços no host atual. Não sincronizam arquivos nem coordenam automaticamente vários servidores.
 - Mantenha PostgreSQL e Redis centrais na topologia acordada e cada ETL junto aos arquivos que ele processa. Confira escopo das filas e volumes antes de iniciar consumidores.
 - Uma imagem Docker não contém os dados dos volumes. Documente separadamente imagens, configuração, banco, JSONs, arquivos estáticos e backups.
+- Para imagens, reutilize `@oda/storage`. Persista referências duráveis; URLs assinadas expiram e devem ser geradas na resposta da API, preservando o objeto armazenado no cache.
+- Um `HEAD 403` não confirma ausência de imagem. Confirme por `GET`: `NoSuchKey` com HTTP 404 permite o envio e uma resposta 200 fornece os metadados para comparar o conteúdo. Recusas de leitura, desafios do proxy e `NoSuchBucket` continuam sendo falhas.
 - Não use `docker compose down -v` em uma implantação normal. Combine reinícios, atualização de workers e mudanças de contrato para preservar jobs em andamento.
 - Nunca versione `.env`, tokens, senhas ou dados pessoais desnecessários. Evite mostrá-los em logs, comandos de diagnóstico e exemplos de documentação.
 
@@ -100,6 +103,7 @@ Estas instruções valem para todo o repositório. Pedidos explícitos do usuár
 
 - Planejamento ativo: `docs/planejamento-v1.md`.
 - Operação em servidores separados: `docs/docker-servidores.md`.
+- Imagens e importação do acervo: `docs/imagens-garage.md`.
 - Histórico do backend: `docs/backend-spec.md`; confirme o estado atual no código antes de seguir planos antigos.
 - Filas: `docs/bullmq-scraper.md` e `docs/bullmq-etl.md`.
 

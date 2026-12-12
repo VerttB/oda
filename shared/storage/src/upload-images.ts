@@ -3,6 +3,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { ImageStorage } from './image-storage';
 import { imageKeyFromStaticPath, detectImageFormat } from './image-format';
+import { describeStorageError } from './operation-error';
 
 export async function uploadImages(args = process.argv.slice(2), defaultSource = path.resolve('static')) {
   const { values } = parseArgs({ args, options: {
@@ -63,15 +64,18 @@ Requer configuracao S3 na .env; usa o mesmo bucket da API.`);
         if (changed) sent++; else skipped++;
       } catch (error: any) {
         failed++;
-        console.error(`Falha em ${key}: ${error.name || 'Error'} (HTTP ${error.$metadata?.httpStatusCode || '-'})`);
+        console.error(`Falha em ${key}: ${describeStorageError(error)}`);
         if (error.$metadata || ['ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'AbortError', 'TimeoutError'].includes(error.code || error.name)) {
           throw new Error('Envio interrompido por falha no storage. Corrija a conexao/permissoes e execute o mesmo comando para retomar.');
         }
       }
       if ((sent + skipped + failed) % 100 === 0) console.log({ enviadas: sent, jaExistentes: skipped, falhas: failed });
     }
-  } finally { storage.destroy(); }
-  console.log({ enviadas: sent, jaExistentes: skipped, falhas: failed });
+  } finally {
+    storage.destroy();
+    console.log({ enviadas: sent, jaExistentes: skipped, falhas: failed,
+      naoProcessadas: candidates.length - sent - skipped - failed });
+  }
   if (failed) process.exitCode = 1;
 }
 if (require.main === module) {
