@@ -7,6 +7,7 @@ import { EtlInputError, inspectEtlFile, moveEtlFileToProcessed } from './commom/
 import { getOpenAlexData, isValidPublicationYear, linkProductionDoi, linkProductionOpenAlex, linkProductionQualis, parsePublicationYear } from './lattes/enrichment';
 import { buildResearcherProductions, chunkArray, saveResearcherProductionsBatch } from './lattes/productions';
 import { createOpenAlexLookup } from './lattes/openAlexLookup';
+import { researcherImageReference } from './lattes/images';
 
 export { getOpenAlexData, isValidPublicationYear, linkProductionDoi, linkProductionOpenAlex, linkProductionQualis };
 
@@ -38,6 +39,7 @@ export async function saveLattesToDb(data: any, reportProgress: ResearcherEtlPro
     if (!lattesId) {
         throw new Error(`Currículo Lattes de "${data.nome || 'N/A'}" sem lattesId identificável.`);
     }
+    const imageUrl = researcherImageReference(data, lattesId);
 
     console.log(`[ETL] 📡 Buscando dados acadêmicos externos para ${data.nome}...`);
     await reportProgress({ etapa: 'ENRIQUECENDO_ORCID', percentual: 15, itensProcessados: null, itensTotal: null, loteAtual: null, lotesTotal: null });
@@ -127,7 +129,7 @@ export async function saveLattesToDb(data: any, reportProgress: ResearcherEtlPro
                     indexH: openAlexData?.h_index || null,
                     indexI10: openAlexData?.i10_index || null,
                     openAlexId: openAlexData?.openAlexId.split("/").pop() || null,
-                    imageUrl: `/static/${lattesId}.webp`
+                    imageUrl,
                 }
             });
 

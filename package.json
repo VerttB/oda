@@ -31,7 +31,9 @@
     "openalex:areas:relacionar": "pnpm -F @oda/etl run relate:openalex-areas",
     "fix:dgp-areas": "pnpm -F @oda/etl run fix:dgp-areas",
     "fix:producoes-doi-openalex": "pnpm -F @oda/etl run fix:producoes-doi-openalex",
-    "download:instituicoes": "node scripts/download-instituicao-logos.mjs",
+    "download:instituicoes": "pnpm --filter @oda/storage build && node scripts/download-instituicao-logos.mjs",
+    "test:s3": "node scripts/test-s3-upload.mjs",
+    "images:upload": "pnpm --filter @oda/storage build && node scripts/upload-images-s3.mjs",
     "ingest:db": "pnpm -F @oda/langchain run ingest-db",
     "embeddings:simcc": "pnpm -F @oda/langchain run reindex-simcc",
     "web:dev": "pnpm -F @oda/web dev ",
@@ -71,6 +73,8 @@
     "prisma": "^7.8.0"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/s3-request-presigner": "^3.1189.0",
     "@prisma/adapter-pg": "^7.8.0",
     "bullmq": "^5.79.0",
     "dotenv": "^16.6.1"

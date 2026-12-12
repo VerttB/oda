@@ -31,6 +31,7 @@ COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY apps/api/package.json ./apps/api/
 COPY shared/database/package.json ./shared/database/
 COPY shared/cache/package.json ./shared/cache/
+COPY shared/storage/package.json ./shared/storage/
 COPY shared/queue/package.json ./shared/queue/
 COPY shared/shared-types/package.json ./shared/shared-types/
 

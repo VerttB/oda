@@ -19,6 +19,11 @@ test('acrescenta /v1 uma vez, com ou sem versão e barra final na configuração
   }
 });
 
+test('preserva a URL assinada do Garage sem trocar host, caminho ou parametros', () => {
+  const signed = 'https://s3.example/imagens/pesquisadores/1234567890123456?X-Amz-Expires=3600&X-Amz-Signature=fixture';
+  assert.equal(getApiAssetUrl(signed, 'https://api.example/oda'), signed);
+});
+
 test('preserva o prefixo do proxy reverso e separa o endereço das imagens', () => {
   const urls = getApiUrls('https://oda.example/backend/v1/');
   assert.equal(urls.apiUrl + '/grupos-pesquisa', 'https://oda.example/backend/v1/grupos-pesquisa');

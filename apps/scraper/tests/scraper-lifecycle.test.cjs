@@ -1,8 +1,12 @@
 const assert = require('node:assert/strict');
-const { test, beforeEach } = require('node:test');
+const { test, beforeEach, after } = require('node:test');
 const { EventEmitter } = require('node:events');
 const path = require('node:path');
 const fs = require('node:fs');
+const os = require('node:os');
+const fixturePhoto = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aRZkAAAAASUVORK5CYII=', 'base64');
+const imageDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'oda-scraper-images-'));
+after(() => fs.rmSync(imageDirectory, { recursive: true }));
 require('ts-node').register({ transpileOnly: true, project: path.join(__dirname, '../tsconfig.json') });
 
 let state;
@@ -82,7 +86,7 @@ class FakePage extends EventEmitter {
     keyboard = { press: async () => {} };
     locator(selector) {
         const locator = {
-            count: async () => selector === '.resultado b a' ? (state.noResults ? 0 : 1) : selector === 'img.foto' ? 1 : 0,
+            count: async () => selector === '.resultado b a' ? (state.noResults ? 0 : 1) : selector === 'img.foto' ? (state.noPhoto ? 0 : 1) : 0,
             first: () => locator,
             nth: () => locator,
             textContent: async () => 'Pessoa',
@@ -118,7 +122,7 @@ class FakePage extends EventEmitter {
     url() { return 'https://buscatextual.cnpq.br/buscatextual/cv.do'; }
     request = { get: async () => ({
         ok: () => true,
-        body: async () => Buffer.from('image'),
+        body: async () => state.invalidImage ? Buffer.from('<html>erro na origem</html>') : fixturePhoto,
         dispose: async () => { state.responsesDisposed++; },
     }) };
     isClosed() { return this.closed; }
@@ -160,6 +164,7 @@ class FakeCrawler {
 const crawlee = require('crawlee');
 replaceModule('crawlee', { ...crawlee, PlaywrightCrawler: FakeCrawler, log: { info() {}, warning() {}, error() {} } });
 const config = require('../src/common/config');
+config.IMAGE_DIR = imageDirectory;
 config.purgeCrawlerStorage = async () => {};
 config.saveJson = data => {
     if (state.saveError) throw new Error('Disco cheio');
@@ -183,6 +188,7 @@ test('salva o JSON, conclui o item, libera foto e popup e agrega metricas', asyn
     assert.equal(state.query.take, 500);
     assert.deepEqual(state.transitions.map(t => t.status), ['PROCESSANDO', 'CONCLUIDO']);
     assert.equal(state.saved[0].lattesId, state.targets[0].lattesId);
+    assert.equal(state.saved[0].imageUrl, '/static/1234567890123456.png');
     assert.equal(state.responsesDisposed, 1);
     assert.ok(state.popups.every(p => p.closed));
     assert.equal(state.destroyed, 1);
@@ -198,6 +204,21 @@ test('falha ao gravar JSON nunca conclui a fila e fecha todos os popups', async 
     assert.equal(state.items.length, 1);
     assert.equal(state.items[0].mensagemErro, 'Disco cheio');
     assert.equal(state.finished.metadata.retries, 3);
+    assert.ok(state.popups.every(p => p.closed));
+});
+
+test('ausencia de foto nao inventa uma URL e preserva o curriculo coletado', async () => {
+    state.noPhoto = true;
+    await runLattesScraper();
+    assert.deepEqual(state.transitions.map(t => t.status), ['PROCESSANDO', 'CONCLUIDO']);
+    assert.equal(state.saved[0].imageUrl, null);
+});
+
+test('resposta HTML no lugar da foto nao gera JSON nem conclui a coleta', async () => {
+    state.invalidImage = true;
+    await runLattesScraper();
+    assert.deepEqual(state.transitions.map(t => t.status), ['PROCESSANDO', 'ERRO']);
+    assert.equal(state.saved.length, 0);
     assert.ok(state.popups.every(p => p.closed));
 });
 

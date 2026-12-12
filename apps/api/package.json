@@ -38,6 +38,7 @@
     "@oda/database": "workspace:*",
     "@oda/queue": "workspace:*",
     "@oda/shared-types": "workspace:*",
+    "@oda/storage": "workspace:*",
     "@prisma/adapter-pg": "^7.8.0",
     "cache-manager": "^7.2.8",
     "class-transformer": "^0.5.1",

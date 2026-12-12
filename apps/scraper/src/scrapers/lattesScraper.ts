@@ -1,7 +1,7 @@
 import { PlaywrightCrawler, log } from 'crawlee';
 import { Page } from 'playwright';
 import { LattesParser } from '../parsers/lattesParser';
-import { createCrawlerConfig, createCrawlerOptions, SCRAPER_SETTINGS, LATTES_URL, CRAWLER_STORAGE_DIRS, IMAGE_DIR, LATTES_DATA_DIR, purgeCrawlerStorage, saveJson } from '../common/config';
+import { createCrawlerConfig, createCrawlerOptions, SCRAPER_SETTINGS, LATTES_URL, CRAWLER_STORAGE_DIRS, LATTES_DATA_DIR, purgeCrawlerStorage, saveJson } from '../common/config';
 import { memorySnapshot } from '../common/scraperMetrics';
 import { prisma, db } from '../common/database';
 import { FilaExtracaoStatus, TipoErroColeta, StatusSessao, StatusItemLog, TipoEntidadeLog, ModuloSistema, ModoExecucao, SharedPipelineLogger, PipelineEtapa } from '@oda/database';
@@ -10,6 +10,7 @@ import * as path from 'path';
 import * as cheerio from 'cheerio';
 import { captureLattesSearchFailure, submitLattesSearch } from '../common/lattesSearchNavigation';
 import { randomUUID } from 'node:crypto';
+import { downloadProfileImage } from '../common/profile-image';
 
 const parser = new LattesParser();
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -69,33 +70,6 @@ function chunkArray<T>(items: T[], size: number): T[][] {
         chunks.push(items.slice(index, index + size));
     }
     return chunks;
-}
-
-async function downloadProfileImage(page: Page, lattesId: string): Promise<boolean> {
-    try {
-        const imgElement = page.locator('img.foto').first();
-        if (await imgElement.count()) {
-            const src = await imgElement.getAttribute('src');
-            if (src) {
-                const absoluteUrl = new URL(src, page.url()).href;
-                const response = await page.request.get(absoluteUrl, { timeout: 15000 });
-                try {
-                    if (response.ok()) {
-                        const buffer = await response.body();
-                        const imgPath = path.join(IMAGE_DIR, `${lattesId}.jpg`);
-                        await fs.promises.writeFile(imgPath, buffer);
-                        log.info(`[Lattes] Imagem salva para ID ${lattesId}`);
-                        return true;
-                    }
-                } finally {
-                    await response.dispose();
-                }
-            }
-        }
-    } catch (e: any) {
-        log.warning(`[Lattes] Não foi possível baixar imagem para ID ${lattesId}: ${e.message}`);
-    }
-    return false;
 }
 
 async function closeModal(page: Page) {
@@ -452,10 +426,11 @@ async function runLattesScraperBatch(
                     }
                     const finalId = parsed.data.lattesId;
                     if (finalId) {
-                        await reportProgress({ etapa: 'SALVANDO_JSON', percentual: 85, paginaAtual: pageNumber, paginasTotal: totalPages });
-                        const jsonBytes = saveJson(parsed.data, LATTES_DATA_DIR, finalId);
                         await reportProgress({ etapa: 'BAIXANDO_IMAGEM', percentual: 92, paginaAtual: pageNumber, paginasTotal: totalPages });
-                        const imagemBaixada = await downloadProfileImage(openedPopup, finalId);
+                        const imageUrl = await downloadProfileImage(openedPopup, finalId);
+                        const imagemBaixada = imageUrl !== null;
+                        await reportProgress({ etapa: 'SALVANDO_JSON', percentual: 95, paginaAtual: pageNumber, paginasTotal: totalPages });
+                        const jsonBytes = saveJson({ ...parsed.data, imageUrl }, LATTES_DATA_DIR, finalId);
                         const tempoMs = Math.round(performance.now() - startTimer);
                         log.info(`✅ [Lattes] Sucesso: ${name} (ID: ${finalId})`);
                         if (persistLifecycle && targetLattesId) await db.updatePesquisadorQueueStatus(targetLattesId, FilaExtracaoStatus.CONCLUIDO);

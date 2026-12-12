@@ -26,7 +26,8 @@
     "dotenv": "^16.4.7",
     "@oda/database": "workspace:*",
     "@oda/queue": "workspace:*",
-    "@oda/shared-types": "workspace:*"
+    "@oda/shared-types": "workspace:*",
+    "@oda/storage": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^5.7.3",
