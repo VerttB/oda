@@ -47,7 +47,7 @@ export const GroupMainPageListItem: FC<GroupMainPageListItemProps> = ({
           </span>
           <span
             className={`rounded border px-2.5 py-0.5 text-[11px] font-medium ${
-              group.status === 'Ativo'
+              group.status === 'Certificado'
                 ? 'border-accent/30 bg-accent-light text-accent-dark'
                 : 'border-border-subtle bg-surface/50 text-secondary'
             }`}

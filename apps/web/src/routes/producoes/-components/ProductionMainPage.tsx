@@ -19,11 +19,18 @@ import { ProductionsTopInstitutionsBand } from './ProductionTopInstitutions'
 
 interface ProductionMainPageProps {
   productionsPage: ProductionsPage
+  isUpdating: boolean
+  hasSearchError: boolean
+  onRetrySearch: () => void
   onSelectProduction: (item: ProductionItem) => void
   searchQuery: string
   onSearchChange: (q: string) => void
   selectedType: ProductionTypeFilter | ''
   onSelectedTypeChange: (type: ProductionTypeFilter | '') => void
+  yearFrom?: number
+  yearTo?: number
+  onApplyYears: (from?: number, to?: number) => void
+  onResetSearch: () => void
   sortField: ProductionSortField
   onSortFieldChange: (field: ProductionSortField) => void
   sortOrder: SortOrder
@@ -32,19 +39,20 @@ interface ProductionMainPageProps {
   onPageChange: (page: number) => void
 }
 
-function parseProductionYear(value: ProductionItem['year']) {
-  const year =
-    typeof value === 'number' ? value : Number.parseInt(String(value), 10)
-  return Number.isNaN(year) ? 0 : year
-}
-
 export const ProductionMainPage: FC<ProductionMainPageProps> = ({
   productionsPage,
+  isUpdating,
+  hasSearchError,
+  onRetrySearch,
   onSelectProduction,
   searchQuery,
   onSearchChange,
   selectedType,
   onSelectedTypeChange,
+  yearFrom,
+  yearTo,
+  onApplyYears,
+  onResetSearch,
   sortField,
   onSortFieldChange,
   sortOrder,
@@ -53,8 +61,7 @@ export const ProductionMainPage: FC<ProductionMainPageProps> = ({
   onPageChange,
 }) => {
   const [selectedQualis, setSelectedQualis] = useState<string[]>([])
-  const [yearFrom, setYearFrom] = useState('')
-  const [yearTo, setYearTo] = useState('')
+  const [yearFormVersion, setYearFormVersion] = useState(0)
   const [selectedInstitution, setSelectedInstitution] = useState(
     'Todas as instituições',
   )
@@ -86,15 +93,10 @@ export const ProductionMainPage: FC<ProductionMainPageProps> = ({
   }
 
   const handleResetFilters = () => {
-    onSearchChange('')
-    onSelectedTypeChange('')
     setSelectedQualis([])
-    setYearFrom('')
-    setYearTo('')
+    setYearFormVersion((version) => version + 1)
     setSelectedInstitution('Todas as instituições')
-    onSortFieldChange('ano')
-    onSortOrderChange('desc')
-    onPageChange(1)
+    onResetSearch()
   }
 
   const filteredProductions = useMemo(
@@ -107,16 +109,6 @@ export const ProductionMainPage: FC<ProductionMainPageProps> = ({
           return false
         }
 
-        const year = parseProductionYear(production.year)
-
-        if (yearFrom && year < Number.parseInt(yearFrom, 10)) {
-          return false
-        }
-
-        if (yearTo && year > Number.parseInt(yearTo, 10)) {
-          return false
-        }
-
         return (
           selectedInstitution === 'Todas as instituições' ||
           production.institution === selectedInstitution
@@ -126,8 +118,6 @@ export const ProductionMainPage: FC<ProductionMainPageProps> = ({
       productionsPage.data,
       selectedInstitution,
       selectedQualis,
-      yearFrom,
-      yearTo,
     ],
   )
 
@@ -164,9 +154,9 @@ export const ProductionMainPage: FC<ProductionMainPageProps> = ({
           selectedQualis={selectedQualis}
           onToggleQualis={handleToggleQualis}
           yearFrom={yearFrom}
-          onYearFromChange={setYearFrom}
           yearTo={yearTo}
-          onYearToChange={setYearTo}
+          onApplyYears={onApplyYears}
+          yearFormVersion={yearFormVersion}
           selectedInstitution={selectedInstitution}
           onInstitutionChange={setSelectedInstitution}
           onResetFilters={handleResetFilters}
@@ -178,6 +168,20 @@ export const ProductionMainPage: FC<ProductionMainPageProps> = ({
         />
 
         <section className="min-w-0 md:col-span-9">
+          {isUpdating && (
+            <p role="status" className="mb-3 text-xs text-muted-foreground">
+              Atualizando resultados. A lista anterior ainda está visível.
+            </p>
+          )}
+          {hasSearchError ? (
+            <div role="alert" className="rounded-lg border border-border-subtle bg-surface p-4 text-sm">
+              <p>Não foi possível atualizar as produções.</p>
+              <Button type="button" size="sm" variant="outline" onClick={onRetrySearch} className="mt-3">
+                Tentar novamente
+              </Button>
+            </div>
+          ) : (
+            <>
           <div className="mb-4 flex flex-col gap-3 border-b border-border-subtle pb-3 sm:flex-row sm:items-center sm:justify-between">
             <span className="text-xs text-muted-foreground">
               Mostrando {pageStart}-{pageEnd} de{' '}
@@ -214,7 +218,7 @@ export const ProductionMainPage: FC<ProductionMainPageProps> = ({
             </div>
           </div>
 
-          <div className="space-y-0 divide-y divide-border-subtle">
+          <div aria-busy={isUpdating} className="space-y-0 divide-y divide-border-subtle">
             {filteredProductions.length === 0 ? (
               <div className="mt-2 rounded-lg border border-border-subtle bg-background py-16 text-center text-muted-foreground">
                 <FileText className="mx-auto mb-3 h-10 w-10 text-secondary/40" />
@@ -248,10 +252,12 @@ export const ProductionMainPage: FC<ProductionMainPageProps> = ({
           </div>
 
           <ProductionsPagination
-            currentPage={currentPage}
+            currentPage={isUpdating ? productionsPage.meta.page : currentPage}
             onPageChange={onPageChange}
             totalPages={productionsPage.meta.totalPages}
           />
+            </>
+          )}
         </section>
       </div>
     </div>

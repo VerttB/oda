@@ -5,7 +5,7 @@ import type {
 import type { SortOrder } from '#/api/sorting'
 import { Button } from '#/components/ui/button'
 import type { DirectoryGroupItem } from '#/core/interfaces'
-import { useEffect, useMemo, useState } from 'react'
+import type { AreaConhecimentoResponse, SituacaoGrupoPesquisa } from '@oda/shared-types'
 import type { FC } from 'react'
 import { AiSearchEntry } from '#/features/ai/AiSearchEntry'
 
@@ -15,7 +15,16 @@ import { DirectoryPagination } from './GroupMainPagePagination'
 import { GroupMainPageStats } from './GroupMainPageStats'
 
 interface GroupMainPageProps {
-  groups: DirectoryGroupItem[]
+  groups: { data: DirectoryGroupItem[]; meta: { page: number; size: number; totalItems: number; totalPages: number } }
+  areas: AreaConhecimentoResponse[]
+  selectedArea: string
+  onAreaChange: (id: string) => void
+  selectedUf: string
+  onUfChange: (uf: string) => void
+  selectedStatus: SituacaoGrupoPesquisa | ''
+  onStatusChange: (status: SituacaoGrupoPesquisa | '') => void
+  onClearFilters: () => void
+  onPageChange: (page: number) => void
   metrics?: ResearchGroupsDirectoryMetrics
   onSelectGroup: (group: DirectoryGroupItem) => void
   searchQuery: string
@@ -26,15 +35,17 @@ interface GroupMainPageProps {
   onSortOrderChange: (order: SortOrder) => void
 }
 
-const PAGE_SIZE = 10
-
-function parseGroupYear(value: string) {
-  const year = Number.parseInt(value, 10)
-  return Number.isNaN(year) ? 0 : year
-}
-
 export const GroupMainPage: FC<GroupMainPageProps> = ({
   groups,
+  areas,
+  selectedArea,
+  onAreaChange,
+  selectedUf,
+  onUfChange,
+  selectedStatus,
+  onStatusChange,
+  onClearFilters,
+  onPageChange,
   metrics,
   onSelectGroup,
   searchQuery,
@@ -44,95 +55,17 @@ export const GroupMainPage: FC<GroupMainPageProps> = ({
   sortOrder,
   onSortOrderChange,
 }) => {
-  const [selectedUf, setSelectedUf] = useState('')
-  const [selectedArea, setSelectedArea] = useState('')
-  const [selectedStatus, setSelectedStatus] = useState<string>('Todos')
-  const [currentPage, setCurrentPage] = useState(1)
-
-  const filteredGroups = useMemo(() => {
-    const filtered = groups.filter((group) => {
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase()
-        const matches =
-          group.name.toLowerCase().includes(query) ||
-          group.institution.toLowerCase().includes(query) ||
-          group.knowledgeArea.toLowerCase().includes(query) ||
-          (group.description?.toLowerCase().includes(query) ?? false)
-
-        if (!matches) {
-          return false
-        }
-      }
-
-      if (selectedUf && group.uf !== selectedUf) {
-        return false
-      }
-
-      if (selectedArea && group.knowledgeArea !== selectedArea) {
-        return false
-      }
-
-      return selectedStatus === 'Todos' || group.status === selectedStatus
-    })
-
-    return filtered.sort((first, second) => {
-      let comparison = 0
-
-      if (sortField === 'nome') {
-        comparison = first.name.localeCompare(second.name, 'pt-BR')
-      } else if (sortField === 'anoFormacao') {
-        comparison = parseGroupYear(first.since) - parseGroupYear(second.since)
-      } else {
-        comparison = first.status.localeCompare(second.status, 'pt-BR')
-      }
-
-      return sortOrder === 'asc' ? comparison : -comparison
-    })
-  }, [
-    groups,
-    searchQuery,
-    selectedArea,
-    selectedStatus,
-    selectedUf,
-    sortField,
-    sortOrder,
-  ])
-
-  const totalPages = Math.max(1, Math.ceil(filteredGroups.length / PAGE_SIZE))
+  const { data, meta } = groups
+  const currentPage = meta.page
+  const totalPages = Math.max(1, meta.totalPages)
   const pageStart =
-    filteredGroups.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1
-  const pageEnd = Math.min(currentPage * PAGE_SIZE, filteredGroups.length)
-  const paginatedGroups = filteredGroups.slice(pageStart - 1, pageEnd)
-
-  useEffect(() => {
-    setCurrentPage(1)
-  }, [
-    searchQuery,
-    selectedUf,
-    selectedArea,
-    selectedStatus,
-    sortField,
-    sortOrder,
-  ])
-
-  useEffect(() => {
-    setCurrentPage((page) => Math.min(page, totalPages))
-  }, [totalPages])
-
-  const handleClearFilters = () => {
-    onSearchChange('')
-    setSelectedUf('')
-    setSelectedArea('')
-    setSelectedStatus('Todos')
-    onSortFieldChange('nome')
-    onSortOrderChange('asc')
-    setCurrentPage(1)
-  }
+    data.length === 0 ? 0 : (currentPage - 1) * meta.size + 1
+  const pageEnd = data.length === 0 ? 0 : pageStart + data.length - 1
 
   return (
     <main id="directory-page" className="min-w-0 w-full flex-grow">
       <GroupMainPageStats
-        totalCount={(metrics?.total ?? groups.length).toLocaleString('pt-BR')}
+        totalCount={(metrics?.total ?? meta.totalItems).toLocaleString('pt-BR')}
       />
 
       <AiSearchEntry entity="grupos" />
@@ -142,13 +75,13 @@ export const GroupMainPage: FC<GroupMainPageProps> = ({
             searchQuery={searchQuery}
             onSearchChange={onSearchChange}
             selectedUf={selectedUf}
-            onUfChange={setSelectedUf}
+            onUfChange={onUfChange}
+            areas={areas}
             selectedArea={selectedArea}
-            onAreaChange={setSelectedArea}
+            onAreaChange={onAreaChange}
             selectedStatus={selectedStatus}
-            onStatusChange={setSelectedStatus}
-            onClearFilters={handleClearFilters}
-            onApplyFilters={() => setCurrentPage(1)}
+            onStatusChange={onStatusChange}
+            onClearFilters={onClearFilters}
             sortField={sortField}
             onSortFieldChange={onSortFieldChange}
             sortOrder={sortOrder}
@@ -159,7 +92,7 @@ export const GroupMainPage: FC<GroupMainPageProps> = ({
             <div className="mb-6 flex flex-col gap-3 border-b border-border-subtle pb-2 sm:flex-row sm:items-center sm:justify-between">
               <span className="text-xs text-muted-foreground">
                 Exibindo {pageStart}-{pageEnd} de{' '}
-                {filteredGroups.length.toLocaleString('pt-BR')} resultados
+                {meta.totalItems.toLocaleString('pt-BR')} resultados
               </span>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs text-muted-foreground">
@@ -194,7 +127,7 @@ export const GroupMainPage: FC<GroupMainPageProps> = ({
             </div>
 
             <div className="flex flex-col divide-y divide-border-subtle">
-              {filteredGroups.length === 0 ? (
+              {data.length === 0 ? (
                 <div className="py-16 text-center text-secondary">
                   <p className="text-sm font-medium">
                     Nenhum grupo encontrado com os filtros selecionados.
@@ -203,14 +136,14 @@ export const GroupMainPage: FC<GroupMainPageProps> = ({
                     type="button"
                     variant="link"
                     size="xs"
-                    onClick={handleClearFilters}
+                    onClick={onClearFilters}
                     className="mt-3"
                   >
                     Limpar filtros
                   </Button>
                 </div>
               ) : (
-                paginatedGroups.map((item) => (
+                data.map((item) => (
                   <GroupMainPageListItem
                     key={item.id}
                     group={item}
@@ -223,7 +156,7 @@ export const GroupMainPage: FC<GroupMainPageProps> = ({
             <DirectoryPagination
               currentPage={currentPage}
               totalPages={totalPages}
-              onPageChange={setCurrentPage}
+              onPageChange={onPageChange}
             />
           </div>
         </div>

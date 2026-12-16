@@ -3,7 +3,7 @@ const { before, after, test } = require('node:test')
 const { createServer } = require('node:http')
 const { spawn } = require('node:child_process')
 const path = require('node:path')
-const { person, paginated } = require('./ai-fixtures.cjs')
+const { person, group, work, paginated } = require('./ai-fixtures.cjs')
 
 const calls = []
 const researcherProfile = {
@@ -21,6 +21,13 @@ const researcherProfile = {
       qualis: null,
       resumo: null,
       ordemAutoria: 1,
+    },
+    {
+      ...work,
+      id: 'production-future',
+      titulo: 'Produção com ano em análise',
+      ano: 2027,
+      ordemAutoria: null,
     },
   ],
   membrosGrupo: [
@@ -79,12 +86,24 @@ const researcherMetrics = {
 }
 
 const api = createServer((request, response) => {
-  const pathname = new URL(request.url, 'http://localhost').pathname
+  const { pathname, searchParams } = new URL(request.url, 'http://localhost')
   calls.push(pathname)
   const body = {
     '/v1/pesquisadores': paginated([person]),
     '/v1/pesquisadores/person-test': researcherProfile,
     '/v1/pesquisadores/person-test/metricas': researcherMetrics,
+    '/v1/grupos-pesquisa/group-test': {
+      ...group('group-test', 'Grupo de teste'),
+      dgpId: '1234567890123456',
+      membros: [{ ...person, eLider: true }],
+    },
+    '/v1/producoes': searchParams.get('anoInicio') === '2020' && searchParams.get('anoFim') === '2024'
+      ? paginated([
+          { ...work, ano: 2026, autores: [{ pesquisador: person }] },
+          { ...work, id: 'future', titulo: 'Produção futura', ano: 2027, autores: [{ pesquisador: person }] },
+          { ...work, id: 'missing', titulo: 'Produção sem ano', ano: null, autores: [{ pesquisador: person }] },
+        ])
+      : paginated([]),
     '/v1/metricas/pesquisadores': {
       totalPesquisadores: 1,
       totalComOrcid: 0,
@@ -181,9 +200,51 @@ test('servidor renderiza perfil de pesquisador com grupos, áreas e produções'
   assert.ok(html.includes('Robótica educacional em escolas públicas'))
   assert.ok(html.includes('Grupo de Robótica Educacional'))
   assert.ok(html.includes('Ciência da Computação'))
+  assert.ok(html.includes('Ano em análise'))
+  assert.match(html, />Pesquisador<\/span>/)
+  assert.match(html, />Doutorado<\/span>/)
+  assert.doesNotMatch(html, /% das produções com DOI/)
   assert.ok(calls.includes('/v1/pesquisadores/person-test'))
   assert.ok(calls.includes('/v1/pesquisadores/person-test/metricas'))
   assert.equal(html.includes(internalApi), false)
+})
+
+test('grupo oferece perfil do membro, Lattes e espelho DGP', async () => {
+  const response = await fetch(`${base}/grupos/group-test`)
+  assert.equal(response.status, 200)
+  const html = await response.text()
+  assert.match(html, /href="\/pesquisadores\/person-test"/)
+  assert.match(html, /href="https:\/\/lattes\.cnpq\.br\/1234567890123456"/)
+  assert.match(html, /href="http:\/\/dgp\.cnpq\.br\/dgp\/espelhogrupo\/1234567890123456"/)
+})
+
+test('listagem envia intervalo de anos à API e exibe a autoria retornada', async () => {
+  const response = await fetch(`${base}/producoes?anoInicio=2020&anoFim=2024`)
+  assert.equal(response.status, 200)
+  const html = await response.text()
+  assert.ok(html.includes(work.titulo))
+  assert.ok(html.includes(person.nome))
+  assert.ok(html.includes('2026'))
+  assert.ok(html.includes('Ano em análise'))
+  assert.ok(html.includes('Ano não informado'))
+  assert.doesNotMatch(html, /Autoria não informada/)
+})
+
+test('referência pública inclui rotas de grupos, métricas e IA', async () => {
+  const response = await fetch(`${base}/docs/endpoint`)
+  assert.equal(response.status, 200)
+  const html = await response.text()
+  for (const path of [
+    '/grupos-pesquisa/simcc',
+    '/grupos-pesquisa/{grupoId}/producoes',
+    '/pesquisadores/{id}/metricas',
+    '/metricas/diarias',
+    '/langchain/generate',
+    '/auth/login',
+  ]) {
+    assert.ok(html.includes(path), path)
+  }
+  assert.ok(!html.includes('/uf/sigla/{sigla}'))
 })
 
 test('servidor atende CSS do build e páginas estáticas dos protótipos', async () => {

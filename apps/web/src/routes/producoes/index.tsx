@@ -10,6 +10,7 @@ import {
 import type { SortOrder } from '#/api/sorting'
 import { Button } from '#/components/ui/button'
 import type { ProductionItem } from '#/core/interfaces'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { ProductionMainPage } from './-components/ProductionMainPage'
 
@@ -19,6 +20,8 @@ type ProductionsSearch = {
   page?: number
   q?: string
   pesquisadorId?: string
+  anoInicio?: number
+  anoFim?: number
   tipo?: ProductionTypeFilter
   ordenarPor?: ProductionSortField
   ordem?: SortOrder
@@ -40,6 +43,14 @@ function isProductionSortField(value: unknown): value is ProductionSortField {
 function isSortOrder(value: unknown): value is SortOrder {
   return value === 'asc' || value === 'desc'
 }
+
+function parseYear(value: unknown) {
+  return (typeof value === 'string' || typeof value === 'number') &&
+    /^[1-9]\d{3}$/.test(String(value))
+    ? Number(value)
+    : undefined
+}
+
 function parseProductionsSearch(
   search: Record<string, unknown>,
 ): ProductionsSearch {
@@ -50,6 +61,8 @@ function parseProductionsSearch(
     q: typeof search.q === 'string' ? search.q : '',
     pesquisadorId:
       typeof search.pesquisadorId === 'string' ? search.pesquisadorId : undefined,
+    anoInicio: parseYear(search.anoInicio),
+    anoFim: parseYear(search.anoFim),
     tipo: isProductionTypeFilter(search.tipo) ? search.tipo : undefined,
     ordenarPor: isProductionSortField(search.ordenarPor)
       ? search.ordenarPor
@@ -64,6 +77,8 @@ function getProductionsFilters(search: ProductionsSearch): ProductionsFilters {
     size: PAGE_SIZE,
     titulo: search.q,
     pesquisadorId: search.pesquisadorId,
+    anoInicio: search.anoInicio,
+    anoFim: search.anoFim,
     tipo: search.tipo,
     ordenarPor: search.ordenarPor ?? 'ano',
     ordem: search.ordem ?? 'desc',
@@ -72,9 +87,8 @@ function getProductionsFilters(search: ProductionsSearch): ProductionsFilters {
 
 export const Route = createFileRoute('/producoes/')({
   validateSearch: parseProductionsSearch,
-  loaderDeps: ({ search }) => search,
-  loader: ({ context, deps }) => {
-    const filters = getProductionsFilters(deps)
+  loader: ({ context, location }) => {
+    const filters = getProductionsFilters(parseProductionsSearch(location.search))
 
     return context.queryClient.query({
       queryKey: productionsQueryKey(filters),
@@ -142,10 +156,18 @@ function ProductionsErrorState({
 function ProductionsRoute() {
   const navigate = Route.useNavigate()
   const search = Route.useSearch()
-  const productionsPage = Route.useLoaderData()
+  const initialPage = Route.useLoaderData()
+  const filters = getProductionsFilters(search)
+  const productionsQuery = useQuery({
+    queryKey: productionsQueryKey(filters),
+    queryFn: () => getProductions(filters),
+    staleTime: 'static',
+    placeholderData: keepPreviousData,
+  })
 
   const updateSearch = (nextSearch: Partial<ProductionsSearch>) =>
     void navigate({
+      resetScroll: false,
       search: (previous) => ({
         ...previous,
         ...nextSearch,
@@ -161,7 +183,10 @@ function ProductionsRoute() {
 
   return (
     <ProductionMainPage
-      productionsPage={productionsPage}
+      productionsPage={productionsQuery.data ?? initialPage}
+      isUpdating={productionsQuery.isPlaceholderData}
+      hasSearchError={productionsQuery.isError}
+      onRetrySearch={() => void productionsQuery.refetch()}
       onSelectProduction={handleSelectProduction}
       searchQuery={search.q ?? ''}
       onSearchChange={(q) => updateSearch({ q, page: 1 })}
@@ -170,6 +195,13 @@ function ProductionsRoute() {
         updateSearch({ tipo: tipo || undefined, page: 1 })
       }
       sortField={search.ordenarPor ?? 'ano'}
+      yearFrom={search.anoInicio}
+      yearTo={search.anoFim}
+      onApplyYears={(anoInicio, anoFim) => updateSearch({ anoInicio, anoFim, page: 1 })}
+      onResetSearch={() => updateSearch({
+        q: '', tipo: undefined, anoInicio: undefined, anoFim: undefined,
+        ordenarPor: 'ano', ordem: 'desc', page: 1,
+      })}
       onSortFieldChange={(ordenarPor) => updateSearch({ ordenarPor, page: 1 })}
       sortOrder={search.ordem ?? 'desc'}
       onSortOrderChange={(ordem) => updateSearch({ ordem, page: 1 })}

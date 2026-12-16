@@ -3,6 +3,10 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import type { OperationObject } from '@nestjs/swagger';
 import { cleanupOpenApiDoc } from 'nestjs-zod';
 import { API_VERSION_PATH } from './api-versioning';
+import {
+  SIMCC_CONSISTENCY_HEADER,
+  SIMCC_CONSISTENCY_SECURITY,
+} from './auth/simcc-consistency-auth.guard';
 
 const publicAiPaths = new Set(['/langchain/generate', '/langchain/summarize']);
 const publicPostPaths = new Set(['/auth/login', ...publicAiPaths]);
@@ -40,7 +44,17 @@ export function createApiDocument(
     .setDescription('API v1 para coleta e busca semântica de dados do DGP/CNPq')
     .setVersion('1.0')
     .addServer(publicServerUrl.trim().replace(/\/+$/, '') || '/')
-    .addBearerAuth();
+    .addBearerAuth()
+    .addApiKey(
+      {
+        type: 'apiKey',
+        in: 'header',
+        name: SIMCC_CONSISTENCY_HEADER,
+        description:
+          'Chave somente para GET /v1/admin/consistencia-dados/ultima; alternativa ao JWT administrativo.',
+      },
+      SIMCC_CONSISTENCY_SECURITY,
+    );
   for (const tag of [
     'grupos-pesquisa',
     'pesquisadores',
@@ -87,7 +101,12 @@ export function createApiDocument(
       const optionalAiAuth =
         publicAiPaths.has(resource) ||
         (method === 'get' && semanticSearchPaths.has(resource));
-      if (requiresJwt) operation.security = [{ bearer: [] }];
+      if (method === 'get' && resource === '/admin/consistencia-dados/ultima')
+        operation.security = [
+          { bearer: [] },
+          { [SIMCC_CONSISTENCY_SECURITY]: [] },
+        ];
+      else if (requiresJwt) operation.security = [{ bearer: [] }];
       else if (optionalAiAuth) operation.security = [{ bearer: [] }, {}];
       else if (resource === '/auth/login' && method === 'post')
         delete operation.security;

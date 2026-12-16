@@ -56,7 +56,15 @@ export function buildSemanticFilterConditions(
     if (nome) conditions.push(matchesName('g.nome', nome, add));
     if (situacao) conditions.push(`g.situacao::text = ${add(enumValue(situacao))}`);
     if (ano !== undefined) conditions.push(`g.ano_formacao = ${add(ano)}`);
-    if (areaId) conditions.push(`g.area_conhecimento_id = ${add(areaId)}`);
+    if (areaId) conditions.push(filters.incluirSubareas === true
+      ? `g.area_conhecimento_id IN (
+          WITH RECURSIVE descendentes AS (
+            SELECT id FROM public.area_conhecimento WHERE id = ${add(areaId)}
+            UNION
+            SELECT a.id FROM public.area_conhecimento a JOIN descendentes d ON a.area_pai_id = d.id
+          ) SELECT id FROM descendentes
+        )`
+      : `g.area_conhecimento_id = ${add(areaId)}`);
     if (cidade) conditions.push(contains('g.cidade', cidade, add));
     if (uf) conditions.push(`lower(g.uf) = lower(${add(uf)})`);
     if (instituicaoId && filters.simcc !== true) {
@@ -130,6 +138,8 @@ export function buildSemanticFilterConditions(
   if (sourceType === 'PRODUCAO') {
     const titulo = getText(filters, 'titulo');
     const ano = getNumber(filters, 'ano');
+    const anoInicio = getNumber(filters, 'anoInicio');
+    const anoFim = getNumber(filters, 'anoFim');
     const tipo = getText(filters, 'tipo');
     const qualis = getText(filters, 'qualis');
     const issn = getText(filters, 'issn');
@@ -138,6 +148,8 @@ export function buildSemanticFilterConditions(
 
     if (titulo) conditions.push(contains('pr.titulo', titulo, add));
     if (ano !== undefined) conditions.push(`pr.ano = ${add(ano)}`);
+    if (anoInicio !== undefined) conditions.push(`pr.ano >= ${add(anoInicio)}`);
+    if (anoFim !== undefined) conditions.push(`pr.ano <= ${add(anoFim)}`);
     if (tipo) {
       const dbType = tipo === 'LIVROCAPITULO' ? 'livro_capitulo' : enumValue(tipo);
       conditions.push(`pr.tipo::text = ${add(dbType)}`);

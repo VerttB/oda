@@ -29,11 +29,11 @@ import {
 } from './dto/response-instituicao.dto';
 
 @ApiTags('instituicao')
-@Controller('instituicao')
+@Controller()
 export class InstituicaoController {
   constructor(private readonly instituicaoService: InstituicaoService) {}
 
-  @Post()
+  @Post('instituicao')
   @ApiOperation({ summary: 'Cria uma instituição' })
   @ApiBody({ type: CreateInstituicaoDto })
   @ZodResponse({ status: 201, type: InstituicaoResponseDto })
@@ -42,7 +42,7 @@ export class InstituicaoController {
     return this.instituicaoService.create(createInstituicaoDto);
   }
 
-  @Get()
+  @Get(['instituicoes', 'instituicao'])
   @ApiOperation({
     summary: 'Lista instituições',
     description: 'O filtro nome busca todos os termos no nome ou na sigla, em qualquer ordem, ignorando acentos e caixa.',
@@ -52,7 +52,17 @@ export class InstituicaoController {
     return this.instituicaoService.findAll(query);
   }
 
-  @Get(':id')
+  @Get('instituicoes/simcc')
+  @ApiOperation({
+    summary: 'Lista instituições do SIMCC',
+    description: 'O SENAI/DR/BA entra quando é sede de um grupo em uma unidade do CIMATEC.',
+  })
+  @ZodResponse({ status: 200, type: PaginatedInstituicaoResponseDto })
+  findSimcc(@Query() query: FindAllInstituicaoDto) {
+    return this.instituicaoService.findSimcc(query);
+  }
+
+  @Get('instituicao/:id')
   @ApiOperation({ summary: 'Busca uma instituição pelo ID' })
   @ApiParam({ name: 'id', type: String, format: 'uuid' })
   @ZodResponse({ status: 200, type: InstituicaoResponseDto })
@@ -62,7 +72,7 @@ export class InstituicaoController {
     return this.instituicaoService.findOne(id);
   }
 
-  @Patch(':id')
+  @Patch('instituicao/:id')
   @ApiOperation({ summary: 'Atualiza uma instituição' })
   @ApiParam({ name: 'id', type: String, format: 'uuid' })
   @ApiBody({ type: UpdateInstituicaoDto })
@@ -76,7 +86,7 @@ export class InstituicaoController {
     return this.instituicaoService.update(id, updateInstituicaoDto);
   }
 
-  @Delete(':id')
+  @Delete('instituicao/:id')
   @ApiOperation({ summary: 'Remove uma instituição' })
   @ApiParam({ name: 'id', type: String, format: 'uuid' })
   @ZodResponse({ status: 200, type: InstituicaoResumoResponseDto })

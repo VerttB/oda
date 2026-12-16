@@ -9,8 +9,9 @@ import { LangchainGatewayService } from '../langchain/langchain.service';
 import { validateSearchQuery, withoutSearchControls } from '@/common/search/semantic-query';
 import { findFullTextProductions } from './search/full-text-search';
 import { getPagination, buildPaginationMeta } from '@oda/shared-types';
+import { producaoAutores } from './producao-autores';
 
-const PRODUCOES_LIST_CACHE_KEY = 'producoes:list:v2';
+const PRODUCOES_LIST_CACHE_KEY = 'producoes:list:v3';
 
 @Injectable()
 export class ProducoesService {
@@ -75,15 +76,18 @@ export class ProducoesService {
     if (query?.q && query.modoBusca === 'textual') return findFullTextProductions(this.prismaService, query);
     const where: Prisma.ProducaoWhereInput = {};
     const pagination = getPagination(query);
-    const orderBy = [
-      { [query?.ordenarPor ?? 'titulo']: query?.ordem ?? 'asc' },
-      { id: 'asc' as const },
-    ] as Prisma.ProducaoOrderByWithRelationInput[];
+    const sort = query?.ordem ?? 'asc';
+    const orderBy: Prisma.ProducaoOrderByWithRelationInput[] = [
+      query?.ordenarPor === 'ano'
+        ? { ano: { sort, nulls: 'last' } }
+        : { [query?.ordenarPor ?? 'titulo']: sort },
+      { id: 'asc' },
+    ];
     const hasCustomOrdering = Boolean(query?.ordenarPor || query?.ordem);
 
     if (query) {
-      if (query.ano) {
-        where.ano = query.ano;
+      if (query.ano !== undefined || query.anoInicio !== undefined || query.anoFim !== undefined) {
+        where.ano = { equals: query.ano, gte: query.anoInicio, lte: query.anoFim };
       }
       if (query.tipo) {
         where.tipo = query.tipo;
@@ -124,6 +128,7 @@ export class ProducoesService {
       const ids = results.map(result => result.sourceId);
       const producoes = ids.length === 0 ? [] : await this.prismaService.producao.findMany({
         where: { id: { in: ids } },
+        include: { autores: producaoAutores },
         omit: { criadoEm: true, atualizadoEm: true },
       });
       const producoesPorId = new Map(producoes.map(producao => [producao.id, producao]));
@@ -144,6 +149,7 @@ export class ProducoesService {
           skip: pagination.skip,
           take: pagination.take,
           orderBy,
+          include: { autores: producaoAutores },
           omit: { criadoEm: true, atualizadoEm: true },
         }),
         this.prismaService.producao.count({ where }),
@@ -157,6 +163,7 @@ export class ProducoesService {
           skip: pagination.skip,
           take: pagination.take,
           orderBy,
+          include: { autores: producaoAutores },
           omit: { criadoEm: true, atualizadoEm: true },
         }),
         this.prismaService.producao.count(),
@@ -169,7 +176,7 @@ export class ProducoesService {
     return await this.prismaService.producao.findUniqueOrThrow({
       where: { id },
       include: {
-        autores: true,
+        autores: producaoAutores,
         palavrasChave: true,
       },
     });

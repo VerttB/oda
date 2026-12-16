@@ -42,7 +42,7 @@ export const Route = createFileRoute('/pesquisadores/$pesquisadorId')({
 function ResearcherProfileRoute() {
   const { profile, metrics } = Route.useLoaderData()
 
-  return <ResearcherProfilePage profile={profile} metrics={metrics} />
+  return <ResearcherProfilePage key={profile.researcher.id} profile={profile} metrics={metrics} />
 }
 
 function ResearcherProfilePending() {

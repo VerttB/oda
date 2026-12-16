@@ -104,6 +104,31 @@ async function main() {
       indexH: i, indexI10: i * 2,
     })) });
     await prisma.grupoPesquisa.createMany({ data: groups.map(id => ({ id, nome: 'Grupo sintético', areaPredominante: 'Física', situacao: 'CERTIFICADO' })) });
+    const areaIds = [randomUUID(), randomUUID(), randomUUID()];
+    await prisma.areaConhecimento.create({ data: { id: areaIds[0], nome: 'Exatas', nomeNormalizado: 'exatas', tipo: 'GRANDE_AREA' } });
+    await prisma.areaConhecimento.create({ data: { id: areaIds[1], nome: 'Computação', nomeNormalizado: 'computacao', tipo: 'AREA', areaPaiId: areaIds[0] } });
+    await prisma.areaConhecimento.create({ data: { id: areaIds[2], nome: 'Banco de dados', nomeNormalizado: 'banco de dados', tipo: 'SUBAREA', areaPaiId: areaIds[1] } });
+    await prisma.grupoPesquisa.update({ where: { id: groups[0] }, data: { areaConhecimentoId: areaIds[2] } });
+    await prisma.grupoPesquisa.update({ where: { id: groups[1] }, data: { areaConhecimentoId: areaIds[1] } });
+    const exactArea = await request.get('/grupos-pesquisa').query({ areaConhecimentoId: areaIds[1] });
+    assert.equal(exactArea.status, 200);
+    assert.deepEqual(exactArea.body.data.map(group => group.id), [groups[1]]);
+    for (const nome of [undefined, 'sintético']) {
+      const nested = await request.get('/grupos-pesquisa').query({
+        areaConhecimentoId: areaIds[0], incluirSubareas: 'true', ...(nome ? { nome } : {}),
+      });
+      assert.equal(nested.status, 200, JSON.stringify(nested.body));
+      assert.deepEqual(nested.body.data.map(group => group.id).sort(), groups.toSorted());
+      assert.equal(nested.body.meta.totalItems, 2);
+    }
+    const semanticParams = [];
+    const semanticArea = buildSemanticFilterConditions('GRUPO_PESQUISA', {
+      areaConhecimentoId: areaIds[0], incluirSubareas: true,
+    }, value => { semanticParams.push(value); return `$${semanticParams.length}`; });
+    const semanticAreaGroups = await prisma.$queryRawUnsafe(
+      `SELECT g.id FROM public.grupo_pesquisa g WHERE ${semanticArea.join(' AND ')}`, ...semanticParams,
+    );
+    assert.deepEqual(semanticAreaGroups.map(item => item.id).sort(), groups.toSorted());
     await prisma.membroGrupo.createMany({ data: authors.map((pesquisadorId, i) => ({ pesquisadorId, grupoId: groups[i] })) });
     await prisma.membroGrupo.createMany({ data: [
       { pesquisadorId: researcherIds[3], grupoId: groups[0], eLider: false },
@@ -111,7 +136,8 @@ async function main() {
       { pesquisadorId: researcherIds[6], grupoId: groups[1], eLider: false },
     ] });
     await prisma.producaoPesquisador.createMany({ data: [
-      { producaoId: ids[0], pesquisadorId: authors[0] }, { producaoId: ids[0], pesquisadorId: authors[1] },
+      { producaoId: ids[0], pesquisadorId: authors[0], ordemAutoria: 2 },
+      { producaoId: ids[0], pesquisadorId: authors[1], ordemAutoria: 1 },
       { producaoId: ids[2], pesquisadorId: authors[1] },
     ] });
     const search = async (q, extra = {}) => {
@@ -128,6 +154,20 @@ async function main() {
       assert(!JSON.stringify(result).includes('busca_textual'));
     };
     await expectIds('fisica AND plasma', [0, 1, 2]);
+    await expectIds('fisica', [1], { anoInicio: 2022, anoFim: 2023 });
+    const range = await request.get('/producoes').query({ anoInicio: 2023, anoFim: 2024, size: 1 });
+    assert.equal(range.status, 200);
+    assert.equal(range.body.meta.totalItems, 7);
+    assert.equal(range.body.data.length, 1);
+    const fullText = await search('"banco de dados"');
+    const detail = await request.get(`/producoes/${ids[0]}`);
+    assert.equal(detail.status, 200);
+    for (const production of [fullText.data[0], detail.body]) {
+      assert.deepEqual(
+        production.autores.map(author => author.pesquisador.nome),
+        [researcherNames[1], researcherNames[0]],
+      );
+    }
     await expectIds('fisica plasma', [0, 1, 2]);
     await expectIds('plasma fisica', [0, 1, 2]);
     await expectIds('fisica de plasma', [0, 1]); // Registro 1 contém os termos somente no resumo.

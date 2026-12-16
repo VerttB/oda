@@ -1,11 +1,13 @@
 import type { ResearchGroupSortField } from '#/api/grupos-pesquisa'
 import type { SortOrder } from '#/api/sorting'
+import type { AreaConhecimentoResponse, SituacaoGrupoPesquisa } from '@oda/shared-types'
 import { Button } from '#/components/ui/button'
 import { DebouncedInput } from '#/components/ui/debounced-input'
 import { FilterModal } from '#/components/ui/filter-modal'
 import { SortControls } from '#/components/ui/sort-controls'
 import { RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useState, type FC } from 'react'
+import { AreaCombobox } from './AreaCombobox'
 
 interface DirectoryFilterSidebarProps {
   searchQuery: string
@@ -13,9 +15,10 @@ interface DirectoryFilterSidebarProps {
   selectedUf: string
   onUfChange: (value: string) => void
   selectedArea: string
+  areas: AreaConhecimentoResponse[]
   onAreaChange: (value: string) => void
-  selectedStatus: string
-  onStatusChange: (value: string) => void
+  selectedStatus: SituacaoGrupoPesquisa | ''
+  onStatusChange: (value: SituacaoGrupoPesquisa | '') => void
   onClearFilters: () => void
   onApplyFilters?: () => void
   sortField: ResearchGroupSortField
@@ -25,14 +28,6 @@ interface DirectoryFilterSidebarProps {
 }
 
 const UF_OPTIONS = ['BA', 'SP', 'RJ', 'MG', 'RS', 'PE']
-const AREAS = [
-  'Engenharia',
-  'Ciências Biológicas',
-  'Ciências da Computação',
-  'Física',
-  'Sociologia',
-  'Ciências da Saúde',
-]
 const SORT_FIELDS = [
   { value: 'nome', label: 'Nome' },
   { value: 'anoFormacao', label: 'Ano de formação' },
@@ -48,7 +43,7 @@ export const DirectoryFilterSidebar: FC<DirectoryFilterSidebarProps> = (
       props.searchQuery ||
       props.selectedUf ||
       props.selectedArea ||
-      props.selectedStatus !== 'Todos',
+      props.selectedStatus,
     ) ||
     props.sortField !== 'nome' ||
     props.sortOrder !== 'asc'
@@ -136,19 +131,12 @@ export const DirectoryFilterSidebar: FC<DirectoryFilterSidebarProps> = (
           </select>
         </label>
 
-        <label className="text-xs font-semibold text-primary">
-          Área de conhecimento
-          <select
-            value={props.selectedArea}
-            onChange={(event) => props.onAreaChange(event.target.value)}
-            className="mt-1 w-full rounded border border-border-subtle bg-background px-3 py-2 text-sm"
-          >
-            <option value="">Todas as áreas</option>
-            {AREAS.map((area) => (
-              <option key={area}>{area}</option>
-            ))}
-          </select>
-        </label>
+        <AreaCombobox
+          key={props.selectedArea}
+          areas={props.areas}
+          selectedArea={props.selectedArea}
+          onAreaChange={props.onAreaChange}
+        />
 
         <label className="text-xs font-semibold text-primary">
           Cidade
@@ -172,7 +160,15 @@ export const DirectoryFilterSidebar: FC<DirectoryFilterSidebarProps> = (
         <div className="text-xs font-semibold text-primary">
           Status do grupo
           <div className="mt-2 flex gap-2">
-            {['Todos', 'Ativo', 'Arquivado'].map((status) => (
+            {([
+              ['', 'Todos'],
+              ['CERTIFICADO', 'Certificado'],
+              ['EM_PREENCHIMENTO', 'Em preenchimento'],
+              ['AGUARDANDO_CERTIFICACAO', 'Aguardando certificação'],
+              ['EXCLUIDO', 'Excluído'],
+              ['INATIVO', 'Inativo'],
+              ['EM_ANALISE', 'Em análise'],
+            ] as [SituacaoGrupoPesquisa | '', string][]).map(([status, label]) => (
               <Button
                 key={status}
                 type="button"
@@ -182,7 +178,7 @@ export const DirectoryFilterSidebar: FC<DirectoryFilterSidebarProps> = (
                 }
                 onClick={() => props.onStatusChange(status)}
               >
-                {status}
+                {label}
               </Button>
             ))}
           </div>

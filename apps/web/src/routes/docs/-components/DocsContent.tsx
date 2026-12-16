@@ -1,4 +1,5 @@
 import { PUBLIC_API_BASE_URL } from '#/api/config'
+import { COMMON_FILTERS, ENDPOINT_GROUPS } from '#/api/docs-reference'
 import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
 import {
@@ -18,14 +19,12 @@ import { CodeSnippetBox } from './CodeSnippet'
 const BASE_URL = PUBLIC_API_BASE_URL
 
 const CURL_CODE = `curl -X GET "${BASE_URL}/pesquisadores?size=5" \\
-  -H "Authorization: Bearer SUA_CHAVE_DE_API" \\
   -H "Accept: application/json"`
 
 const PYTHON_CODE = `import requests
 
 url = "${BASE_URL}/grupos-pesquisa"
 headers = {
-    "Authorization": "Bearer SUA_CHAVE_DE_API",
     "Accept": "application/json"
 }
 
@@ -36,326 +35,19 @@ print(data)`
 const RESPONSE_JSON = `{
   "data": [
     {
-      "id": "DGP-44521",
+      "id": "44521000-0000-4000-8000-000000000001",
       "nome": "Laboratório de Inteligência Artificial Aplicada",
-      "instituicao": "Universidade de São Paulo",
+      "instituicoes": [],
       "uf": "SP"
     }
   ],
   "meta": {
-    "pagina": 1,
-    "total": 1
+    "page": 1,
+    "size": 30,
+    "totalItems": 1,
+    "totalPages": 1
   }
 }`
-
-const ENDPOINT_GROUPS = [
-  {
-    entity: 'Aplicação',
-    description: 'Rotas básicas de disponibilidade da API.',
-    endpoints: [
-      {
-        path: '/',
-        description: 'Retorna uma resposta simples de saúde da aplicação.',
-      },
-    ],
-  },
-  {
-    entity: 'Grupos de pesquisa',
-    description:
-      'Consulta de grupos DGP, relacionamento com pesquisadores e busca semântica.',
-    endpoints: [
-      {
-        path: '/grupos-pesquisa',
-        description: 'Lista grupos de pesquisa com dados institucionais.',
-      },
-      {
-        path: '/grupos-pesquisa/busca-semantica',
-        description: 'Busca grupos de pesquisa por similaridade semântica.',
-      },
-      {
-        path: '/grupos-pesquisa/{id}/pesquisadores',
-        description: 'Lista pesquisadores vinculados a um grupo de pesquisa.',
-      },
-      {
-        path: '/grupos-pesquisa/{id}',
-        description: 'Retorna os dados completos de um grupo específico.',
-      },
-    ],
-  },
-  {
-    entity: 'Pesquisadores',
-    description:
-      'Consulta de pesquisadores, vínculo com grupos, produções e busca semântica.',
-    endpoints: [
-      {
-        path: '/pesquisadores',
-        description:
-          'Lista pesquisadores com paginação e filtros por nome, formação, tipo e identificadores externos.',
-      },
-      {
-        path: '/pesquisadores/busca-semantica',
-        description: 'Busca pesquisadores por similaridade semântica.',
-      },
-      {
-        path: '/pesquisadores/{id}',
-        description: 'Retorna os dados de um pesquisador específico.',
-      },
-      {
-        path: '/pesquisadores/{id}/producoes',
-        description: 'Lista produções vinculadas a um pesquisador específico.',
-      },
-    ],
-  },
-  {
-    entity: 'Produções',
-    description:
-      'Consulta de produções acadêmicas catalogadas e busca semântica.',
-    endpoints: [
-      {
-        path: '/producoes',
-        description:
-          'Lista produções acadêmicas com filtros por título, ano, tipo, pesquisador, grupo e paginação.',
-      },
-      {
-        path: '/producoes/busca-semantica',
-        description: 'Busca produções por similaridade semântica.',
-      },
-      {
-        path: '/producoes/{id}',
-        description: 'Retorna os dados de uma produção específica.',
-      },
-    ],
-  },
-  {
-    entity: 'Instituições',
-    description: 'Consulta de instituições cadastradas na base.',
-    endpoints: [
-      {
-        path: '/instituicao',
-        description: 'Lista instituições com filtro por nome e paginação.',
-      },
-      {
-        path: '/instituicao/{id}',
-        description: 'Retorna os dados de uma instituição específica.',
-      },
-    ],
-  },
-  {
-    entity: 'Linhas de pesquisa',
-    description: 'Consulta de linhas de pesquisa e busca semântica.',
-    endpoints: [
-      {
-        path: '/linha-pesquisa',
-        description:
-          'Lista linhas de pesquisa com filtros por grupo, nome e paginação.',
-      },
-      {
-        path: '/linha-pesquisa/busca-semantica',
-        description: 'Busca linhas de pesquisa por similaridade semântica.',
-      },
-      {
-        path: '/linha-pesquisa/{id}',
-        description: 'Retorna os dados de uma linha de pesquisa específica.',
-      },
-    ],
-  },
-  {
-    entity: 'Áreas de conhecimento',
-    description: 'Consulta de áreas de conhecimento cadastradas.',
-    endpoints: [
-      {
-        path: '/area-conhecimento',
-        description:
-          'Lista áreas de conhecimento com filtro por nome e paginação.',
-      },
-      {
-        path: '/area-conhecimento/{id}',
-        description: 'Retorna os dados de uma área de conhecimento específica.',
-      },
-    ],
-  },
-  {
-    entity: 'UFs',
-    description: 'Consulta de unidades federativas.',
-    endpoints: [
-      { path: '/uf', description: 'Lista todas as UFs cadastradas.' },
-      { path: '/uf/{id}', description: 'Retorna uma UF pelo identificador.' },
-      { path: '/uf/sigla/{sigla}', description: 'Retorna uma UF pela sigla.' },
-    ],
-  },
-  {
-    entity: 'Métricas',
-    description: 'Consulta de indicadores consolidados da plataforma.',
-    endpoints: [
-      { path: '/metricas', description: 'Retorna métricas gerais da base.' },
-      {
-        path: '/metricas/grupos-pesquisa',
-        description:
-          'Retorna totais, UFs com mais grupos e instituições com mais grupos.',
-      },
-      {
-        path: '/metricas/grupos-pesquisa/{id}',
-        description:
-          'Retorna métricas consolidadas de um grupo de pesquisa específico.',
-      },
-      {
-        path: '/metricas/pesquisadores',
-        description:
-          'Retorna métricas de pesquisadores, formação acadêmica e tipo de vínculo.',
-      },
-    ],
-  },
-  {
-    entity: 'Langchain',
-    description: 'Consulta de disponibilidade dos recursos de IA.',
-    endpoints: [
-      {
-        path: '/langchain/health',
-        description: 'Verifica a disponibilidade do módulo Langchain.',
-      },
-    ],
-  },
-]
-
-const COMMON_FILTERS = [
-  {
-    name: 'page',
-    type: 'number',
-    description: 'Número da página retornada.',
-    routes: [
-      '/grupos-pesquisa',
-      '/grupos-pesquisa/busca-semantica',
-      '/pesquisadores',
-      '/pesquisadores/busca-semantica',
-      '/producoes',
-      '/producoes/busca-semantica',
-      '/instituicao',
-      '/linha-pesquisa',
-      '/linha-pesquisa/busca-semantica',
-      '/area-conhecimento',
-    ],
-  },
-  {
-    name: 'size',
-    type: 'number',
-    description: 'Quantidade de registros por página.',
-    routes: [
-      '/grupos-pesquisa',
-      '/grupos-pesquisa/busca-semantica',
-      '/pesquisadores',
-      '/pesquisadores/busca-semantica',
-      '/producoes',
-      '/producoes/busca-semantica',
-      '/instituicao',
-      '/linha-pesquisa',
-      '/linha-pesquisa/busca-semantica',
-      '/area-conhecimento',
-    ],
-  },
-  {
-    name: 'ordenarPor',
-    type: 'string',
-    description:
-      'Campo de ordenação: grupos (nome, anoFormacao, situacao), pesquisadores (nome, tipo, formacaoAcademica, indexH), instituições (nome, sigla), linhas (titulo), produções (titulo, ano, tipo, qualis) e áreas (nome, tipo).',
-    routes: [
-      '/grupos-pesquisa',
-      '/pesquisadores',
-      '/producoes',
-      '/instituicao',
-      '/linha-pesquisa',
-      '/area-conhecimento',
-    ],
-  },
-  {
-    name: 'ordem',
-    type: 'string',
-    description: 'Direção da ordenação: asc (crescente) ou desc (decrescente).',
-    routes: [
-      '/grupos-pesquisa',
-      '/pesquisadores',
-      '/producoes',
-      '/instituicao',
-      '/linha-pesquisa',
-      '/area-conhecimento',
-    ],
-  },
-  {
-    name: 'q',
-    type: 'string',
-    description: 'Termo usado nas buscas semânticas.',
-    routes: [
-      '/grupos-pesquisa/busca-semantica',
-      '/pesquisadores/busca-semantica',
-      '/producoes/busca-semantica',
-      '/linha-pesquisa/busca-semantica',
-    ],
-  },
-  {
-    name: 'nome',
-    type: 'string',
-    description: 'Busca textual por nome.',
-    routes: [
-      '/grupos-pesquisa',
-      '/pesquisadores',
-      '/instituicao',
-      '/linha-pesquisa',
-      '/area-conhecimento',
-    ],
-  },
-  {
-    name: 'id',
-    type: 'string',
-    description: 'Identificador usado em rotas de detalhe ou relacionamento.',
-    routes: [
-      '/grupos-pesquisa/{id}',
-      '/grupos-pesquisa/{id}/pesquisadores',
-      '/pesquisadores/{id}',
-      '/pesquisadores/{id}/producoes',
-      '/producoes/{id}',
-      '/instituicao/{id}',
-      '/linha-pesquisa/{id}',
-      '/area-conhecimento/{id}',
-      '/uf/{id}',
-      '/metricas/grupos-pesquisa/{id}',
-    ],
-  },
-  {
-    name: 'tipo',
-    type: 'string',
-    description: 'Filtra registros por tipo da entidade.',
-    routes: ['/pesquisadores', '/producoes'],
-  },
-  {
-    name: 'uf',
-    type: 'string',
-    description: 'Filtra grupos de pesquisa por sigla da unidade federativa.',
-    routes: ['/grupos-pesquisa'],
-  },
-  {
-    name: 'ano',
-    type: 'number',
-    description: 'Filtra produções pelo ano de publicação.',
-    routes: ['/producoes'],
-  },
-  {
-    name: 'anoFormacao',
-    type: 'number',
-    description: 'Filtra grupos pelo ano de formação.',
-    routes: ['/grupos-pesquisa'],
-  },
-  {
-    name: 'formacaoAcademica',
-    type: 'string',
-    description: 'Filtra pesquisadores por formação acadêmica.',
-    routes: ['/pesquisadores'],
-  },
-  {
-    name: 'titulo',
-    type: 'string',
-    description: 'Filtra produções pelo título.',
-    routes: ['/producoes'],
-  },
-]
 
 function DocsPageShell({
   children,
@@ -457,11 +149,12 @@ export const GeneralDocsContent: FC = () => {
               </h2>
             </div>
             <p className="text-sm leading-relaxed text-muted-foreground">
-              Quando a autenticação estiver habilitada, envie a chave no
-              cabeçalho HTTP usando o padrão Bearer.
+              As consultas públicas podem ser feitas sem autenticação. Para
+              autenticar-se como administrador, obtenha um JWT em /auth/login
+              e envie-o no cabeçalho Authorization.
             </p>
             <div className="mt-4 rounded-lg border border-slate-700 bg-secondary p-3 font-mono text-xs text-slate-100">
-              Authorization: Bearer SUA_CHAVE_DE_API
+              Authorization: Bearer SEU_JWT
             </div>
           </div>
 
@@ -473,8 +166,8 @@ export const GeneralDocsContent: FC = () => {
               </h2>
             </div>
             <p className="text-sm leading-relaxed text-muted-foreground">
-              Os limites finais ainda serão definidos. Para testes, evite
-              disparos em alta frequência e prefira paginação moderada.
+              Visitantes podem fazer duas requisições por minuto aos recursos
+              de IA. Administradores autenticados não têm esse limite.
             </p>
           </div>
         </div>
@@ -576,11 +269,11 @@ export const EndpointsDocsContent: FC = () => (
   <DocsPageShell
     eyebrow="Referência da API"
     title="Endpoints"
-    description="Referência dedicada aos endpoints de leitura disponíveis na API, organizada pela entidade relacionada. Métodos de escrita e remoção não são exibidos nesta página."
+    description="Rotas públicas da API v1 organizadas por recurso."
   >
     <div className="flex w-fit items-center gap-2 rounded border border-accent/20 bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent">
       <ListTree className="h-3.5 w-3.5" />
-      <span>Somente GET</span>
+      <span>GET e POST</span>
     </div>
     <section className="space-y-5">
       {ENDPOINT_GROUPS.map((group) => (
@@ -604,7 +297,7 @@ export const EndpointsDocsContent: FC = () => (
               >
                 <div className="flex min-w-0 items-center gap-2 font-mono text-sm">
                   <span className="shrink-0 rounded bg-accent/15 px-2 py-0.5 text-[11px] font-bold text-accent">
-                    GET
+                    {endpoint.method ?? 'GET'}
                   </span>
                   <span className="truncate font-semibold text-primary">
                     {endpoint.path}

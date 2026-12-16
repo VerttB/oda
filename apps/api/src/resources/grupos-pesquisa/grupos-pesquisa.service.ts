@@ -90,7 +90,19 @@ export class GruposPesquisaService {
         where.anoFormacao = query.anoFormacao;
       }
       if (query.areaConhecimentoId) {
-        where.areaConhecimentoId = query.areaConhecimentoId;
+        if (query.incluirSubareas) {
+          const areas = await this.prismaService.$queryRaw<{ id: string }[]>`
+            WITH RECURSIVE descendentes AS (
+              SELECT id FROM public.area_conhecimento WHERE id = ${query.areaConhecimentoId}
+              UNION
+              SELECT a.id FROM public.area_conhecimento a
+              JOIN descendentes d ON a.area_pai_id = d.id
+            ) SELECT id FROM descendentes
+          `;
+          where.areaConhecimentoId = { in: areas.map(area => area.id) };
+        } else {
+          where.areaConhecimentoId = query.areaConhecimentoId;
+        }
       }
       if (query.estadoId) {
         andConditions.push({

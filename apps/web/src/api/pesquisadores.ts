@@ -1,5 +1,6 @@
 import { API_BASE_URL, API_ASSET_BASE_URL } from '#/api/config'
 import { getApiAssetUrl } from '#/api/base-url'
+import { formatProductionYear } from '#/api/producoes'
 import type { SortOrder } from '#/api/sorting'
 import type { ProductionItem, ResearcherItem } from '#/core/interfaces'
 import type {
@@ -273,7 +274,7 @@ function mapResearcherProduction(production: ResearcherProduction): ProductionIt
     authors: [],
     venue: production.veiculo ?? undefined,
     journalOrConference: production.veiculo ?? undefined,
-    year: production.ano ?? 'Ano não informado',
+    year: formatProductionYear(production.ano),
     qualis: production.qualis ?? undefined,
     type,
     openAccess: Boolean(production.url),

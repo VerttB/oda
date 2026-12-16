@@ -50,11 +50,19 @@ const limiter = {
   },
 };
 const emptyPage = { data: [], meta: { page: 1, size: 30, totalItems: 0, totalPages: 0 } };
+const institution = { id: '28b37aac-1654-4846-8b33-13534af8dd09', nome: 'Universidade do Estado da Bahia', sigla: 'UNEB', imageUrl: null, estado: null };
+const institutionDetail = { ...institution, gruposPesquisa: [], totalGruposPesquisa: 0 };
+const institutionMeta = { page: 1, size: 30, totalItems: 1, totalPages: 1 };
 const response = { output: 'Resposta simulada.', model: 'modelo-teste', provider: 'local', createdAt: '2026-11-03T00:00:00Z' };
 const implementations = {
   Auth: { login: async () => ({ access_token: adminToken }) },
   Filas: { findActiveWorkers: async () => ({ total: 0, workers: [] }) },
   GruposPesquisa: { findAll: async () => emptyPage },
+  Instituicao: {
+    findAll: async () => ({ data: [institutionDetail], meta: institutionMeta }),
+    findSimcc: async query => query.uf === 'BA' ? { data: [institutionDetail], meta: institutionMeta } : emptyPage,
+    findOne: async () => institutionDetail,
+  },
   Producoes: { findAll: async () => emptyPage },
   Langchain: { generate: async () => response, summarize: async () => response },
 };
@@ -119,12 +127,24 @@ test('compartilha a cota entre alias semântico, consulta atual e chatbot em /v1
   assert.equal(calls.length, 3);
 });
 
-test('documenta as 81 operações em /v1 e preserva a política de segurança no Swagger', async () => {
+test('lista instituições no plural, mantém o caminho singular e publica a lista SIMCC como resumo', async () => {
+  const http = request(app.getHttpServer());
+  const listing = { data: [institution], meta: institutionMeta };
+  await http.get('/v1/instituicoes').expect(200, listing);
+  await http.get('/v1/instituicao').expect(200, listing);
+  await http.get('/v1/instituicoes/simcc?uf=ba').expect(200, listing);
+  await http.get('/v1/instituicoes/simcc?uf=PE').expect(200, emptyPage);
+  await http.get('/v1/instituicao/' + institution.id).expect(200, institutionDetail);
+});
+
+test('documenta as operações em /v1 e preserva a política de segurança no Swagger', async () => {
   const { body: document } = await request(app.getHttpServer()).get('/api-json').expect(200);
   assert.ok(Object.keys(document.paths).every(route => /^\/v1(?:\/|$)/.test(route)));
   const methods = new Set(['get', 'post', 'patch', 'delete', 'put', 'options', 'head', 'trace']);
   const operations = Object.values(document.paths).flatMap(item => Object.keys(item)).filter(key => methods.has(key));
-  assert.equal(operations.length, 81);
+  assert.equal(operations.length, 83);
+  assert.ok(document.paths['/v1/instituicoes'].get.responses['200']);
+  assert.ok(document.paths['/v1/instituicoes/simcc'].get.responses['200']);
   assert.deepEqual(document.paths['/v1/producoes'].post.security, [{ bearer: [] }]);
   assert.deepEqual(document.paths['/v1/admin/filas/workers'].get.security, [{ bearer: [] }]);
   assert.equal(document.paths['/v1/auth/login'].post.security, undefined);

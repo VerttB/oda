@@ -29,6 +29,8 @@ export const FindAllProducoesQuerySchema = PaginationQuerySchema.extend({
   ...SemanticSearchQueryFields,
   titulo: z.string().optional(),
   ano: z.coerce.number().int().optional(),
+  anoInicio: z.coerce.number().int().min(1000).max(9999).optional(),
+  anoFim: z.coerce.number().int().min(1000).max(9999).optional(),
   tipo: TipoProducaoSchema.optional(),
   qualis: QualisSchema.optional(),
   issn: z.string().trim().toUpperCase().regex(/^\d{4}-?\d{3}[\dX]$/).optional(),

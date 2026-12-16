@@ -35,10 +35,13 @@ export type FindAllInstituicaoQuery = z.infer<
 // RESPONSE SCHEMAS
 // ==========================================
 
-export const InstituicaoResponseSchema = z.object({
+export const InstituicaoListaItemResponseSchema = z.object({
   id: z.string(), nome: z.string(), sigla: z.string(),
   imageUrl: z.string().nullable(),
   estado: EstadoResponseSchema.nullable(),
+});
+
+export const InstituicaoResponseSchema = InstituicaoListaItemResponseSchema.extend({
   gruposPesquisa: z.array(GrupoPesquisaResumoResponseSchema.pick({
     id: true, dgpId: true, nome: true, situacao: true, uf: true, cidade: true,
   }).extend({
@@ -57,7 +60,7 @@ export const InstituicaoResumoResponseSchema = z.object({
 });
 
 export const PaginatedInstituicaoResponseSchema =
-  createPaginatedResponseSchema(InstituicaoResponseSchema);
+  createPaginatedResponseSchema(InstituicaoListaItemResponseSchema);
 
 export const MetricasInstituicoesResponseSchema = z.object({
   total: z.number().int().min(0),
@@ -80,6 +83,7 @@ export const MetricasInstituicoesResponseSchema = z.object({
 
 // Export response types
 export type InstituicaoResponse = z.infer<typeof InstituicaoResponseSchema>;
+export type InstituicaoListaItemResponse = z.infer<typeof InstituicaoListaItemResponseSchema>;
 export type InstituicaoResumoResponse = z.infer<typeof InstituicaoResumoResponseSchema>;
 export type PaginatedInstituicaoResponse = z.infer<typeof PaginatedInstituicaoResponseSchema>;
 export type MetricasInstituicoesResponse = z.infer<typeof MetricasInstituicoesResponseSchema>;

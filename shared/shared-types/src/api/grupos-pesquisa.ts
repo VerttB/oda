@@ -43,6 +43,10 @@ export const FindAllGruposPesquisaQuerySchema = PaginationQuerySchema.extend({
   anoFormacao: z.coerce.number().int().optional(),
   instituicaoId: z.string().uuid().optional(),
   areaConhecimentoId: z.string().uuid().optional(),
+  incluirSubareas: z.preprocess(
+    value => value === 'true' ? true : value === 'false' ? false : value,
+    z.boolean().optional(),
+  ),
   estadoId: z.string().uuid().optional(),
   cidade: z.string().optional(),
   uf: z.string().optional(),

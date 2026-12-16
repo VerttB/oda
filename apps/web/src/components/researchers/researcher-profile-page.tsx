@@ -3,6 +3,7 @@ import type {
   ResearcherProfileMetrics,
 } from '#/api/pesquisadores'
 import { Button } from '#/components/ui/button'
+import { ProductionsPagination } from '#/routes/producoes/-components/ProductionPagination'
 import { Link } from '@tanstack/react-router'
 import {
   ArrowLeft,
@@ -19,37 +20,7 @@ import {
 import type { ReactNode } from 'react'
 import { useState } from 'react'
 
-function getDegreeLabel(value?: string | null) {
-  switch (value) {
-    case 'GRADUACAO':
-      return 'Graduação'
-    case 'ESPECIALIZACAO':
-      return 'Especialização'
-    case 'MESTRADO':
-      return 'Mestrado'
-    case 'DOUTORADO':
-      return 'Doutorado'
-    case 'OUTRO':
-      return 'Outra formação'
-    default:
-      return 'Formação não informada'
-  }
-}
-
-function getTypeLabel(value?: string | null) {
-  switch (value) {
-    case 'PESQUISADOR':
-      return 'Pesquisador'
-    case 'ESTUDANTE':
-      return 'Estudante'
-    case 'TECNICO':
-      return 'Técnico'
-    case 'COLABORADOR_ESTRANGEIRO':
-      return 'Colaborador estrangeiro'
-    default:
-      return 'Tipo não informado'
-  }
-}
+const PRODUCTIONS_PER_PAGE = 10
 
 function getAreaTypeLabel(value?: string | null) {
   switch (value) {
@@ -124,6 +95,7 @@ export function ResearcherProfilePage({
   metrics: ResearcherProfileMetrics | null
 }) {
   const { researcher } = profile
+  const [productionPage, setProductionPage] = useState(1)
   const sortedProductions = [...profile.productions].sort((left, right) => {
     const leftYear = typeof left.year === 'number' ? left.year : 0
     const rightYear = typeof right.year === 'number' ? right.year : 0
@@ -131,7 +103,12 @@ export function ResearcherProfilePage({
       rightYear - leftYear || left.title.localeCompare(right.title, 'pt-BR')
     )
   })
-  const latestProductions = sortedProductions.slice(0, 10)
+  const firstProduction = (productionPage - 1) * PRODUCTIONS_PER_PAGE
+  const visibleProductions = sortedProductions.slice(
+    firstProduction,
+    firstProduction + PRODUCTIONS_PER_PAGE,
+  )
+  const totalProductionPages = Math.ceil(sortedProductions.length / PRODUCTIONS_PER_PAGE)
   const externalLinks = researcherExternalLinks(profile)
   const initials =
     researcher.initials || researcher.name.slice(0, 2).toUpperCase()
@@ -163,10 +140,12 @@ export function ResearcherProfilePage({
             <div className="min-w-0 flex-1">
               <div className="mb-3 flex flex-wrap gap-2">
                 <span className="rounded border border-white/15 bg-white/10 px-2.5 py-1 text-xs font-medium text-white/90">
-                  {getTypeLabel(researcher.title)}
+                  {researcher.title}
                 </span>
                 <span className="rounded border border-white/15 bg-white/10 px-2.5 py-1 text-xs font-medium text-white/90">
-                  {getDegreeLabel(researcher.degree)}
+                  {researcher.degree === 'Não informada'
+                    ? 'Formação não informada'
+                    : researcher.degree}
                 </span>
               </div>
               <h1 className="break-words text-3xl font-semibold tracking-tight md:text-5xl">
@@ -180,15 +159,6 @@ export function ResearcherProfilePage({
                 researcher.productionsCount > 0 ? (
                   <span>Índice i10 {researcher.productionsCount}</span>
                 ) : null}
-                {metrics?.cobertura.producoesComDoiPercentual != null && (
-                  <span>
-                    {metrics.cobertura.producoesComDoiPercentual.toLocaleString(
-                      'pt-BR',
-                      { maximumFractionDigits: 1 },
-                    )}
-                    % das produções com DOI
-                  </span>
-                )}
               </div>
               {externalLinks.length > 0 && (
                 <div className="mt-5 flex flex-wrap gap-2">
@@ -267,8 +237,8 @@ export function ResearcherProfilePage({
           </div>
 
           <div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-surface">
-            {latestProductions.length > 0 ? (
-              latestProductions.map((production) => (
+            {visibleProductions.length > 0 ? (
+              visibleProductions.map((production) => (
                 <article
                   key={production.id}
                   className="flex min-w-0 items-start gap-3 p-4 md:p-5"
@@ -305,11 +275,18 @@ export function ResearcherProfilePage({
               </EmptySection>
             )}
           </div>
-          {sortedProductions.length > latestProductions.length && (
-            <p className="text-right text-xs text-muted-foreground">
-              Exibindo {latestProductions.length} de{' '}
-              {sortedProductions.length.toLocaleString('pt-BR')} produções.
-            </p>
+          {totalProductionPages > 1 && (
+            <>
+              <p aria-live="polite" className="text-right text-xs text-muted-foreground">
+                Exibindo {firstProduction + 1}–{firstProduction + visibleProductions.length} de{' '}
+                {sortedProductions.length.toLocaleString('pt-BR')} produções.
+              </p>
+              <ProductionsPagination
+                currentPage={productionPage}
+                totalPages={totalProductionPages}
+                onPageChange={setProductionPage}
+              />
+            </>
           )}
         </section>
 

@@ -1,19 +1,7 @@
-import { Prisma } from '@oda/database';
-import { SIMCC_CIMATEC, SIMCC_INSTITUTIONS, type FindAllGruposPesquisaQuery } from '@oda/shared-types';
+import { CIMATEC_UNIDADE_SQL, Prisma, simccInstituicaoSql } from '@oda/database';
+import type { FindAllGruposPesquisaQuery } from '@oda/shared-types';
 
-const simccSiglas = SIMCC_INSTITUTIONS.filter(item => item.sigla !== 'FIOCRUZ').map(item => item.sigla);
-const cimatecNames = [SIMCC_CIMATEC.nome, ...SIMCC_CIMATEC.aliases].map(name => `%${name}%`);
-const cimatecUnits = [SIMCC_CIMATEC.sigla, ...SIMCC_CIMATEC.aliases].map(name => `%${name}%`);
-const simccSeat = Prisma.sql`(
-  i.sigla = ANY(${simccSiglas}::text[])
-  OR i.sigla ILIKE 'IFBA -%'
-  OR (i.sigla = 'FIOCRUZ' AND i.nome ILIKE '%Moniz%')
-  OR i.sigla ILIKE ${SIMCC_CIMATEC.sigla}
-  OR i.nome ILIKE ANY(${cimatecNames}::text[])
-  OR ((i.sigla ILIKE ${SIMCC_CIMATEC.mantenedoraSigla}
-       OR i.nome ILIKE ${`${SIMCC_CIMATEC.mantenedoraNome}%`})
-      AND gpi.unidade ILIKE ANY(${cimatecUnits}::text[]))
-)`;
+const simccSeat = simccInstituicaoSql(CIMATEC_UNIDADE_SQL);
 
 const sortColumns = {
   nome: Prisma.sql`g.nome`,
@@ -26,7 +14,17 @@ export function groupNameSearchSource(query: FindAllGruposPesquisaQuery, simcc: 
 
   if (query.situacao) filters.push(Prisma.sql`g.situacao = ${query.situacao.toLowerCase()}::public.situacao`);
   if (query.anoFormacao) filters.push(Prisma.sql`g.ano_formacao = ${query.anoFormacao}`);
-  if (query.areaConhecimentoId) filters.push(Prisma.sql`g.area_conhecimento_id = ${query.areaConhecimentoId}`);
+  if (query.areaConhecimentoId) {
+    filters.push(query.incluirSubareas ? Prisma.sql`
+      g.area_conhecimento_id IN (
+        WITH RECURSIVE descendentes AS (
+          SELECT id FROM public.area_conhecimento WHERE id = ${query.areaConhecimentoId}
+          UNION
+          SELECT a.id FROM public.area_conhecimento a JOIN descendentes d ON a.area_pai_id = d.id
+        )
+        SELECT id FROM descendentes
+      )` : Prisma.sql`g.area_conhecimento_id = ${query.areaConhecimentoId}`);
+  }
   if (query.cidade) filters.push(Prisma.sql`g.cidade ILIKE ${`%${query.cidade}%`}`);
   if (query.uf) filters.push(Prisma.sql`g.uf ILIKE ${query.uf}`);
 
