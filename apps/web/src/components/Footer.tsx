@@ -14,7 +14,7 @@ export const Footer: React.FC<FooterProps> = ({ onTabChange }) => {
       <div className="max-w-[1280px] mx-auto flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
         <div>
           <span className="text-xs font-semibold uppercase tracking-wider text-[#00687a] block mb-1">
-            © 2024 Plataforma ODA. Todos os direitos reservados.
+            © 2026 Plataforma ODA. Todos os direitos reservados.
           </span>
           <p className="text-xs text-slate-500">
             API aberta do DGP e grafo de conhecimento integrado ao Lattes.

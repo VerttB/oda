@@ -1,16 +1,19 @@
+import type {
+  ResearcherDegreeFilter,
+  ResearcherSortField,
+  ResearchersFilters,
+  ResearcherTypeFilter,
+} from '#/api/pesquisadores'
 import {
   getResearchers,
   getResearchersMetrics,
   researchersMetricsQueryKey,
   researchersQueryKey,
-  type ResearcherDegreeFilter,
-  type ResearcherSortField,
-  type ResearchersFilters,
-  type ResearcherTypeFilter,
 } from '#/api/pesquisadores'
 import type { SortOrder } from '#/api/sorting'
 import { Button } from '#/components/ui/button'
 import type { ResearcherItem } from '#/core/interfaces'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { ResearchersPage } from './-components/ResearcherPage'
 
@@ -91,9 +94,8 @@ function getResearchersFilters(search: ResearchersSearch): ResearchersFilters {
 
 export const Route = createFileRoute('/pesquisadores/')({
   validateSearch: parseResearchersSearch,
-  loaderDeps: ({ search }) => search,
-  loader: ({ context, deps }) => {
-    const filters = getResearchersFilters(deps)
+  loader: ({ context, location }) => {
+    const filters = getResearchersFilters(parseResearchersSearch(location.search))
 
     return Promise.all([
       context.queryClient.query({
@@ -168,10 +170,18 @@ function ResearchersErrorState({
 function ResearchersRoute() {
   const navigate = Route.useNavigate()
   const search = Route.useSearch()
-  const [researchersPage, metrics] = Route.useLoaderData()
+  const [initialPage, metrics] = Route.useLoaderData()
+  const filters = getResearchersFilters(search)
+  const researchersQuery = useQuery({
+    queryKey: researchersQueryKey(filters),
+    queryFn: () => getResearchers(filters),
+    staleTime: 'static',
+    placeholderData: keepPreviousData,
+  })
 
   const updateSearch = (nextSearch: Partial<ResearchersSearch>) =>
     void navigate({
+      resetScroll: false,
       search: (previous) => ({
         ...previous,
         ...nextSearch,
@@ -179,18 +189,18 @@ function ResearchersRoute() {
     })
 
   const handleSelectResearcher = (researcher: ResearcherItem) => {
-    if (researcher.lattesId) {
-      window.open(
-        `http://lattes.cnpq.br/${researcher.lattesId}`,
-        '_blank',
-        'noopener,noreferrer',
-      )
-    }
+    void navigate({
+      to: '/pesquisadores/$pesquisadorId',
+      params: { pesquisadorId: researcher.id },
+    })
   }
 
   return (
     <ResearchersPage
-      researchersPage={researchersPage}
+      researchersPage={researchersQuery.data ?? initialPage}
+      isUpdating={researchersQuery.isPlaceholderData}
+      hasSearchError={researchersQuery.isError}
+      onRetrySearch={() => void researchersQuery.refetch()}
       metrics={metrics}
       onSelectResearcher={handleSelectResearcher}
       searchQuery={search.q ?? ''}

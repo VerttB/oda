@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { observe, exportLogs, ObservationError } from "#/api/observabilidade";
 import { ConsistencySummary } from "./ConsistencySummary";
+import { PipelineCharts } from "./PipelineCharts";
 import type {
   Metrics,
   Executions,
@@ -87,10 +88,6 @@ export function AdminPipelineView({
       setExporting(false);
     }
   };
-  const maxVolume = Math.max(
-    1,
-    ...(metrics.data?.serie.map((r) => r.processados) ?? []),
-  );
   const visible =
     executions.data?.dados.filter(
       (r) => !searchQuery || r.id.includes(searchQuery),
@@ -173,15 +170,19 @@ export function AdminPipelineView({
       ) : metrics.error ? (
         <p role="alert">{metrics.error.message}</p>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
           {Object.entries({
-            Processados: metrics.data?.resumo.processados,
-            Sucessos: metrics.data?.resumo.sucessos,
-            Falhas: metrics.data?.resumo.falhas,
+            Processados: metrics.data.resumo.processados,
+            Sucessos: metrics.data.resumo.sucessos,
+            Falhas: metrics.data.resumo.falhas,
             "Taxa de sucesso":
-              metrics.data?.resumo.taxaSucesso == null
+              metrics.data.resumo.taxaSucesso == null
                 ? "Sem dados"
                 : metrics.data.resumo.taxaSucesso.toFixed(1) + "%",
+            "Taxa de erro":
+              metrics.data.resumo.processados > 0
+                ? ((100 * metrics.data.resumo.falhas) / metrics.data.resumo.processados).toFixed(1) + "%"
+                : "Sem dados",
           }).map(([k, v]) => (
             <div key={k} className="rounded-lg border bg-white p-4">
               <p className="text-sm text-slate-600">{k}</p>
@@ -190,48 +191,7 @@ export function AdminPipelineView({
           ))}
         </div>
       )}
-      <section className="rounded-lg border bg-white p-4">
-        <h2 className="mb-3 text-lg font-semibold">Volume diário</h2>
-        {!metrics.data?.serie.length && <p>Sem resultados no período.</p>}
-        <div className="max-h-72 overflow-auto">
-          {metrics.data?.serie.map((r) => (
-            <div
-              key={r.dia + r.processamento + r.escopo}
-              className="mb-2 text-sm"
-            >
-              <div className="flex justify-between gap-2">
-                <span>
-                  {r.dia} · {r.processamento} · {r.escopo}
-                </span>
-                <span>
-                  {r.sucessos} sucessos / {r.falhas} falhas
-                </span>
-              </div>
-              <div
-                className="flex h-2 overflow-hidden rounded bg-slate-100"
-                style={{ width: (100 * r.processados) / maxVolume + "%" }}
-              >
-                <div
-                  className="bg-emerald-500"
-                  style={{
-                    width: r.processados
-                      ? (100 * r.sucessos) / r.processados + "%"
-                      : "0%",
-                  }}
-                />
-                <div
-                  className="bg-red-400"
-                  style={{
-                    width: r.processados
-                      ? (100 * r.falhas) / r.processados + "%"
-                      : "0%",
-                  }}
-                />
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
+      {metrics.data && <PipelineCharts metrics={metrics.data} />}
       <section>
         <h2 className="mb-2 text-lg font-semibold">Erros por categoria</h2>
         <p className="text-sm">
@@ -377,7 +337,7 @@ export function AdminPipelineView({
               : consistency.error instanceof ObservationError &&
                   consistency.error.status === 404
                 ? "Nenhum relatório encerrado. A primeira carga SIMCC monitorada produzirá o histórico."
-                : (consistency.error?.message ?? "Relatório indisponível.")}
+                : consistency.error.message}
           </p>
         )}
       </section>

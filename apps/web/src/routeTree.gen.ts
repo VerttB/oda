@@ -22,6 +22,7 @@ import { Route as DocsGeralRouteImport } from './routes/docs/geral'
 import { Route as GruposIndexRouteImport } from './routes/grupos/index'
 import { Route as GruposGrupoIdRouteImport } from './routes/grupos/$grupoId'
 import { Route as PesquisadoresIndexRouteImport } from './routes/pesquisadores/index'
+import { Route as PesquisadoresPesquisadorIdRouteImport } from './routes/pesquisadores/$pesquisadorId'
 import { Route as ProducoesIndexRouteImport } from './routes/producoes/index'
 import { Route as ProducoesProducaoIdRouteImport } from './routes/producoes/$producaoId'
 
@@ -90,6 +91,12 @@ const PesquisadoresIndexRoute = PesquisadoresIndexRouteImport.update({
   path: '/pesquisadores/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PesquisadoresPesquisadorIdRoute =
+  PesquisadoresPesquisadorIdRouteImport.update({
+    id: '/pesquisadores/$pesquisadorId',
+    path: '/pesquisadores/$pesquisadorId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ProducoesIndexRoute = ProducoesIndexRouteImport.update({
   id: '/producoes/',
   path: '/producoes/',
@@ -111,6 +118,7 @@ export interface FileRoutesByFullPath {
   '/docs/filtros': typeof DocsFiltrosRoute
   '/docs/geral': typeof DocsGeralRoute
   '/grupos/$grupoId': typeof GruposGrupoIdRoute
+  '/pesquisadores/$pesquisadorId': typeof PesquisadoresPesquisadorIdRoute
   '/producoes/$producaoId': typeof ProducoesProducaoIdRoute
   '/admin/': typeof AdminIndexRoute
   '/docs/': typeof DocsIndexRoute
@@ -128,6 +136,7 @@ export interface FileRoutesByTo {
   '/docs/filtros': typeof DocsFiltrosRoute
   '/docs/geral': typeof DocsGeralRoute
   '/grupos/$grupoId': typeof GruposGrupoIdRoute
+  '/pesquisadores/$pesquisadorId': typeof PesquisadoresPesquisadorIdRoute
   '/producoes/$producaoId': typeof ProducoesProducaoIdRoute
   '/admin': typeof AdminIndexRoute
   '/docs': typeof DocsIndexRoute
@@ -146,6 +155,7 @@ export interface FileRoutesById {
   '/docs/filtros': typeof DocsFiltrosRoute
   '/docs/geral': typeof DocsGeralRoute
   '/grupos/$grupoId': typeof GruposGrupoIdRoute
+  '/pesquisadores/$pesquisadorId': typeof PesquisadoresPesquisadorIdRoute
   '/producoes/$producaoId': typeof ProducoesProducaoIdRoute
   '/admin/': typeof AdminIndexRoute
   '/docs/': typeof DocsIndexRoute
@@ -165,6 +175,7 @@ export interface FileRouteTypes {
     | '/docs/filtros'
     | '/docs/geral'
     | '/grupos/$grupoId'
+    | '/pesquisadores/$pesquisadorId'
     | '/producoes/$producaoId'
     | '/admin/'
     | '/docs/'
@@ -182,6 +193,7 @@ export interface FileRouteTypes {
     | '/docs/filtros'
     | '/docs/geral'
     | '/grupos/$grupoId'
+    | '/pesquisadores/$pesquisadorId'
     | '/producoes/$producaoId'
     | '/admin'
     | '/docs'
@@ -199,6 +211,7 @@ export interface FileRouteTypes {
     | '/docs/filtros'
     | '/docs/geral'
     | '/grupos/$grupoId'
+    | '/pesquisadores/$pesquisadorId'
     | '/producoes/$producaoId'
     | '/admin/'
     | '/docs/'
@@ -217,6 +230,7 @@ export interface RootRouteChildren {
   DocsFiltrosRoute: typeof DocsFiltrosRoute
   DocsGeralRoute: typeof DocsGeralRoute
   GruposGrupoIdRoute: typeof GruposGrupoIdRoute
+  PesquisadoresPesquisadorIdRoute: typeof PesquisadoresPesquisadorIdRoute
   ProducoesProducaoIdRoute: typeof ProducoesProducaoIdRoute
   AdminIndexRoute: typeof AdminIndexRoute
   DocsIndexRoute: typeof DocsIndexRoute
@@ -318,6 +332,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PesquisadoresIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/pesquisadores/$pesquisadorId': {
+      id: '/pesquisadores/$pesquisadorId'
+      path: '/pesquisadores/$pesquisadorId'
+      fullPath: '/pesquisadores/$pesquisadorId'
+      preLoaderRoute: typeof PesquisadoresPesquisadorIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/producoes/': {
       id: '/producoes/'
       path: '/producoes'
@@ -345,6 +366,7 @@ const rootRouteChildren: RootRouteChildren = {
   DocsFiltrosRoute: DocsFiltrosRoute,
   DocsGeralRoute: DocsGeralRoute,
   GruposGrupoIdRoute: GruposGrupoIdRoute,
+  PesquisadoresPesquisadorIdRoute: PesquisadoresPesquisadorIdRoute,
   ProducoesProducaoIdRoute: ProducoesProducaoIdRoute,
   AdminIndexRoute: AdminIndexRoute,
   DocsIndexRoute: DocsIndexRoute,

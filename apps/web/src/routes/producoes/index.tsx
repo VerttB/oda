@@ -1,9 +1,11 @@
+import type {
+  ProductionSortField,
+  ProductionTypeFilter,
+  ProductionsFilters,
+} from '#/api/producoes'
 import {
   getProductions,
   productionsQueryKey,
-  type ProductionSortField,
-  type ProductionTypeFilter,
-  type ProductionsFilters,
 } from '#/api/producoes'
 import type { SortOrder } from '#/api/sorting'
 import { Button } from '#/components/ui/button'
@@ -16,6 +18,7 @@ const PAGE_SIZE = 30
 type ProductionsSearch = {
   page?: number
   q?: string
+  pesquisadorId?: string
   tipo?: ProductionTypeFilter
   ordenarPor?: ProductionSortField
   ordem?: SortOrder
@@ -45,6 +48,8 @@ function parseProductionsSearch(
   return {
     page: Number.isFinite(page) && page > 0 ? page : 1,
     q: typeof search.q === 'string' ? search.q : '',
+    pesquisadorId:
+      typeof search.pesquisadorId === 'string' ? search.pesquisadorId : undefined,
     tipo: isProductionTypeFilter(search.tipo) ? search.tipo : undefined,
     ordenarPor: isProductionSortField(search.ordenarPor)
       ? search.ordenarPor
@@ -58,6 +63,7 @@ function getProductionsFilters(search: ProductionsSearch): ProductionsFilters {
     page: search.page ?? 1,
     size: PAGE_SIZE,
     titulo: search.q,
+    pesquisadorId: search.pesquisadorId,
     tipo: search.tipo,
     ordenarPor: search.ordenarPor ?? 'ano',
     ordem: search.ordem ?? 'desc',

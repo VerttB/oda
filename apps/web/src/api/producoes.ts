@@ -66,10 +66,10 @@ function getProductionsFromResponse(
   return {
     data,
     meta: {
-      page: response.meta?.page ?? 1,
-      size: response.meta?.size ?? data.length,
-      totalItems: response.meta?.totalItems ?? data.length,
-      totalPages: response.meta?.totalPages ?? 1,
+      page: response.meta.page,
+      size: response.meta.size,
+      totalItems: response.meta.totalItems,
+      totalPages: response.meta.totalPages,
     },
   }
 }
@@ -128,15 +128,15 @@ function mapProduction(production: ProducaoResponse): ProductionItem {
   const group = asRecord(productionRecord?.grupo)
   const researchGroup = asRecord(productionRecord?.grupoPesquisa)
   const institution = asRecord(productionRecord?.instituicao)
-  const authors = production.autores
-    ?.map(mapProductionAuthor)
+  const authors = (production.autores ?? [])
+    .map(mapProductionAuthor)
     .map((author) => author.name)
     .filter(Boolean)
 
   return {
     id: production.id,
-    title: production.titulo ?? 'Produção sem título',
-    authors: authors && authors.length > 0 ? authors : 'Autoria não informada',
+    title: production.titulo,
+    authors: authors.length > 0 ? authors : 'Autoria não informada',
     venue: production.veiculo ?? undefined,
     journalOrConference: production.veiculo ?? undefined,
     year: production.ano ?? 'Ano não informado',
@@ -259,6 +259,10 @@ function buildProductionsSearchParams(filters: ProductionsFilters) {
 
   if (filters.titulo?.trim()) {
     params.set('titulo', filters.titulo.trim())
+  }
+
+  if (filters.pesquisadorId) {
+    params.set('pesquisadorId', filters.pesquisadorId)
   }
 
   if (filters.ano) {

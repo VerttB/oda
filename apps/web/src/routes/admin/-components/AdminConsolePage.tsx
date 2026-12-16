@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import type { AdminSubTab } from '../../../types'
 import { AdminApiRoutesView } from './AdminApiRoutesView'
-import { AdminCommandConsoleView } from './AdminCommandConsoleView'
 import { AdminQueuesView } from './AdminQueuesView'
 import { AdminResearchersView } from './AdminResearchersView'
 import { AdminSidebar } from './AdminSidebar'
@@ -70,10 +69,22 @@ export function AdminConsolePage({
             <AdminPipelineView onToast={onToast} searchQuery={searchQuery} />
           )}
           {activeSubTab === 'console' && (
-            <AdminCommandConsoleView
-              onToast={onToast}
-              searchQuery={searchQuery}
-            />
+            <section className="mx-auto max-w-[1400px] p-4 md:p-8">
+              <div className="rounded-lg border bg-white p-6">
+                <h1 className="text-2xl font-semibold">Console de comandos indisponível</h1>
+                <p className="mt-3 text-sm text-slate-600">
+                  A execução de comandos e a leitura de logs dos contêineres ainda não estão conectadas.
+                  Para acompanhar ou iniciar tarefas disponíveis, utilize a aba de filas.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => selectSubTab('queues')}
+                  className="mt-4 rounded border px-3 py-2 text-sm"
+                >
+                  Abrir filas
+                </button>
+              </div>
+            </section>
           )}
           {activeSubTab === 'scraper' && (
             <AdminPipelineView onToast={onToast} searchQuery={searchQuery} />

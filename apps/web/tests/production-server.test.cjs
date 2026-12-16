@@ -6,11 +6,85 @@ const path = require('node:path')
 const { person, paginated } = require('./ai-fixtures.cjs')
 
 const calls = []
+const researcherProfile = {
+  ...person,
+  producoes: [
+    {
+      id: 'production-test',
+      titulo: 'Robótica educacional em escolas públicas',
+      ano: 2024,
+      tipo: 'ARTIGO',
+      doi: null,
+      url: null,
+      veiculo: 'Revista de Educação',
+      issn: null,
+      qualis: null,
+      resumo: null,
+      ordemAutoria: 1,
+    },
+  ],
+  membrosGrupo: [
+    {
+      id: 'group-test',
+      dgpId: null,
+      nome: 'Grupo de Robótica Educacional',
+      anoFormacao: 2020,
+      areaPredominante: 'Computação',
+      repercussao: null,
+      situacao: 'CERTIFICADO',
+      email: null,
+      telefone: null,
+      website: null,
+      logradouro: null,
+      numero: null,
+      complemento: null,
+      bairro: null,
+      cidade: 'Salvador',
+      uf: 'BA',
+      cep: null,
+      latitude: null,
+      longitude: null,
+      eLider: true,
+      dataEntrada: null,
+    },
+  ],
+  areasConhecimento: [
+    {
+      id: 'area-test',
+      nome: 'Ciência da Computação',
+      nomeNormalizado: 'ciencia da computacao',
+      tipo: 'AREA',
+      areaPaiId: null,
+    },
+  ],
+}
+const researcherMetrics = {
+  pesquisador: person,
+  totais: {
+    grupos: 1,
+    gruposComoLider: 1,
+    linhasPesquisa: 1,
+    areasConhecimento: 1,
+    producoes: 1,
+  },
+  cobertura: {
+    producoesComDoi: 0,
+    producoesComDoiPercentual: 0,
+    producoesComQualis: 0,
+    producoesComQualisPercentual: 0,
+  },
+  producoesPorTipo: [],
+  producoesPorAno: [],
+  producoesPorQualis: [],
+}
+
 const api = createServer((request, response) => {
   const pathname = new URL(request.url, 'http://localhost').pathname
   calls.push(pathname)
   const body = {
     '/v1/pesquisadores': paginated([person]),
+    '/v1/pesquisadores/person-test': researcherProfile,
+    '/v1/pesquisadores/person-test/metricas': researcherMetrics,
     '/v1/metricas/pesquisadores': {
       totalPesquisadores: 1,
       totalComOrcid: 0,
@@ -96,6 +170,19 @@ test('servidor renderiza uma rota interna com dados da API privada', async () =>
   assert.ok(html.includes('Doutorado'))
   assert.ok(calls.includes('/v1/pesquisadores'))
   assert.ok(calls.includes('/v1/metricas/pesquisadores'))
+  assert.equal(html.includes(internalApi), false)
+})
+
+test('servidor renderiza perfil de pesquisador com grupos, áreas e produções', async () => {
+  const response = await fetch(`${base}/pesquisadores/person-test`)
+  assert.equal(response.status, 200)
+  const html = await response.text()
+  assert.ok(html.includes(person.nome))
+  assert.ok(html.includes('Robótica educacional em escolas públicas'))
+  assert.ok(html.includes('Grupo de Robótica Educacional'))
+  assert.ok(html.includes('Ciência da Computação'))
+  assert.ok(calls.includes('/v1/pesquisadores/person-test'))
+  assert.ok(calls.includes('/v1/pesquisadores/person-test/metricas'))
   assert.equal(html.includes(internalApi), false)
 })
 
