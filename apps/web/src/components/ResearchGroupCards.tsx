@@ -13,12 +13,18 @@ type ResearchGroupCardsProps = {
   groups: DirectoryGroupItem[]
   onSelectGroup: (groupId: string) => void
   onExploreAllGroups: () => void
+  loading: boolean
+  error: boolean
+  onRetry: () => void
 }
 
 export function ResearchGroupCards({
   groups,
   onSelectGroup,
   onExploreAllGroups,
+  loading,
+  error,
+  onRetry,
 }: ResearchGroupCardsProps) {
   return (
     <section id="research-groups-to-explore">
@@ -43,7 +49,18 @@ export function ResearchGroupCards({
         </Button>
       </div>
 
-      {groups.length ? (
+      {loading ? (
+        <p role="status" className="p-8 text-sm text-muted-foreground">
+          Carregando grupos...
+        </p>
+      ) : error ? (
+        <p role="alert" className="p-8 text-sm text-muted-foreground">
+          Não foi possível carregar os grupos.{' '}
+          <button type="button" onClick={onRetry} className="underline">
+            Tentar novamente
+          </button>
+        </p>
+      ) : groups.length ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {groups.map((group) => (
             <button

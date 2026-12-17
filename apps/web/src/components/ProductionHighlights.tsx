@@ -1,12 +1,18 @@
 import { ArrowRight, BookOpen, Building2, CalendarDays } from 'lucide-react'
 
-import type { GeneralMetrics } from '#/api/metricas'
 import type { ProductionItem } from '#/core/interfaces'
 import { Button } from './ui/button'
 
 type ProductionHighlightsProps = {
   productions: ProductionItem[]
-  metrics: GeneralMetrics
+  institutions: number | undefined
+  doiCoverage: number | undefined
+  abstractCoverage: number | undefined
+  loading: boolean
+  error: boolean
+  onRetry: () => void
+  metricsError: boolean
+  onRetryMetrics: () => void
   onSelectProduction: (production: ProductionItem) => void
   onViewAll: () => void
 }
@@ -27,7 +33,14 @@ function CoverageItem({ label, value }: { label: string; value: string }) {
 
 export function ProductionHighlights({
   productions,
-  metrics,
+  institutions,
+  doiCoverage,
+  abstractCoverage,
+  loading,
+  error,
+  onRetry,
+  metricsError,
+  onRetryMetrics,
   onSelectProduction,
   onViewAll,
 }: ProductionHighlightsProps) {
@@ -57,19 +70,51 @@ export function ProductionHighlights({
       <div className="mb-6 grid gap-4 rounded-lg border border-border bg-surface p-5 sm:grid-cols-3">
         <CoverageItem
           label="Instituições mapeadas"
-          value={numberFormatter.format(metrics.totalInstitutions)}
+          value={
+            institutions === undefined
+              ? '—'
+              : numberFormatter.format(institutions)
+          }
         />
         <CoverageItem
           label="Produções com DOI"
-          value={`${percentFormatter.format(metrics.productionCoverage.doi)}%`}
+          value={
+            doiCoverage === undefined
+              ? '—'
+              : `${percentFormatter.format(doiCoverage)}%`
+          }
         />
         <CoverageItem
           label="Produções com resumo"
-          value={`${percentFormatter.format(metrics.productionCoverage.abstract)}%`}
+          value={
+            abstractCoverage === undefined
+              ? '—'
+              : `${percentFormatter.format(abstractCoverage)}%`
+          }
         />
       </div>
 
-      {productions.length ? (
+      {metricsError ? (
+        <p role="alert" className="mb-4 text-sm text-muted-foreground">
+          Algumas métricas estão indisponíveis.{' '}
+          <button type="button" onClick={onRetryMetrics} className="underline">
+            Tentar novamente
+          </button>
+        </p>
+      ) : null}
+
+      {loading ? (
+        <p role="status" className="p-8 text-sm text-muted-foreground">
+          Carregando produções...
+        </p>
+      ) : error ? (
+        <p role="alert" className="p-8 text-sm text-muted-foreground">
+          Não foi possível carregar as produções.{' '}
+          <button type="button" onClick={onRetry} className="underline">
+            Tentar novamente
+          </button>
+        </p>
+      ) : productions.length ? (
         <div className="grid gap-4 md:grid-cols-2">
           {productions.map((production) => (
             <article

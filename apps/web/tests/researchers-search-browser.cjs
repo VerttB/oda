@@ -274,3 +274,61 @@ test('área usa o identificador da API e pagina os grupos filtrados', async (t) 
   await page.getByRole('option', { name: 'Ciências Exatas e da Terra' }).click()
   await page.waitForURL((url) => url.searchParams.get('areaConhecimentoId') === '22222222-2222-4222-8222-222222222222')
 })
+
+test('página inicial carrega se uma métrica falhar e busca destaques ao rolar', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 700 } })
+  t.after(() => page.close())
+  const requests = []
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url())
+    requests.push(url.pathname)
+    if (url.pathname.endsWith('/v1/metricas/pesquisadores'))
+      return route.fulfill({ json: metrics })
+    if (url.pathname.endsWith('/v1/metricas/grupos-pesquisa'))
+      return route.fulfill({ status: 503, body: 'indisponível' })
+    if (url.pathname.endsWith('/v1/metricas/producoes'))
+      return route.fulfill({
+        json: {
+          total: 42,
+          cobertura: { doiPercentual: 50, resumoPercentual: 25 },
+        },
+      })
+    if (url.pathname.endsWith('/v1/metricas/instituicoes'))
+      return route.fulfill({ json: { total: 7 } })
+    if (url.pathname.endsWith('/v1/producoes'))
+      return route.fulfill({ json: paginated([work]) })
+    if (url.pathname.endsWith('/v1/grupos-pesquisa'))
+      return route.fulfill({
+        json: paginated([group('group-test', 'Grupo de teste')]),
+      })
+    if (url.origin !== base) return route.abort()
+    return route.continue()
+  })
+  await page.goto(base)
+  await page
+    .getByRole('heading', { name: /Acesso integrado ao Lattes e DGP/ })
+    .waitFor()
+  await page
+    .locator('#metric-curricula')
+    .getByText('30', { exact: true })
+    .waitFor()
+  await page
+    .locator('#metric-groups')
+    .getByRole('button', { name: /Indisponível/ })
+    .waitFor()
+  assert.equal(
+    requests.some((path) => path.endsWith('/v1/metricas')),
+    false,
+  )
+  assert.equal(
+    requests.some((path) => path.endsWith('/v1/area-conhecimento')),
+    false,
+  )
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+  await page.getByText('Grupo de teste', { exact: true }).waitFor()
+  await page.getByText(work.titulo, { exact: true }).waitFor()
+  assert.equal(
+    requests.filter((path) => path.endsWith('/v1/metricas/producoes')).length,
+    1,
+  )
+})
