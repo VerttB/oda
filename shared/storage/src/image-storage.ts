@@ -1,10 +1,15 @@
-import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client, type HeadObjectCommandOutput } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { detectImageFormat, imageKeyFromStaticPath, isImageKey } from './image-format';
 import { annotateStorageError } from './operation-error';
+
+function requestSignal(signal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(45000);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
 
 export class ImageStorage {
   readonly driver: 'local' | 's3';
@@ -40,12 +45,14 @@ export class ImageStorage {
     });
   }
 
-  async putImage(key: string, body: Buffer, contentType: string, skipUnchanged = false): Promise<boolean> {
+  async putImage(key: string, body: Buffer, contentType: string, skipUnchanged = false, signal?: AbortSignal): Promise<boolean> {
+    if (signal?.aborted) throw new Error('Envio de imagem cancelado.');
     if (!this.client) throw new Error('Ative IMAGE_STORAGE=s3 para enviar imagens.');
     if (!isImageKey(key)) throw new Error('Chave de imagem invalida.');
     const sha256 = createHash('sha256').update(body).digest('hex');
     if (skipUnchanged) {
-      const previous = await this.readImageMetadata(key);
+      const previous = await this.readImageMetadata(key, signal);
+      if (signal?.aborted) throw new Error('Envio de imagem cancelado.');
       if (previous?.Metadata?.sha256 === sha256 && previous.ContentLength === body.length
           && previous.ContentType === contentType) return false;
     }
@@ -53,16 +60,17 @@ export class ImageStorage {
       await this.client.send(new PutObjectCommand({
         Bucket: this.bucket, Key: key, Body: body, ContentType: contentType,
         CacheControl: 'private, max-age=300', Metadata: { sha256 },
-      }), { abortSignal: AbortSignal.timeout(45000) });
+      }), { abortSignal: requestSignal(signal) });
     } catch (error) { throw annotateStorageError(error, 'PUT'); }
     return true;
   }
 
-  private async readImageMetadata(key: string): Promise<HeadObjectCommandOutput | undefined> {
+  private async readImageMetadata(key: string, signal?: AbortSignal): Promise<HeadObjectCommandOutput | undefined> {
     const input = { Bucket: this.bucket, Key: key };
     try {
-      return await this.client!.send(new HeadObjectCommand(input), { abortSignal: AbortSignal.timeout(45000) });
+      return await this.client!.send(new HeadObjectCommand(input), { abortSignal: requestSignal(signal) });
     } catch (error: any) {
+      if (signal?.aborted) throw error;
       if (error.$metadata?.httpStatusCode === 404) return undefined;
       const headers = error.$response?.headers || {};
       if (error.$metadata?.httpStatusCode !== 403 || headers['cf-mitigated'] === 'challenge'
@@ -73,7 +81,7 @@ export class ImageStorage {
     // Alguns proxies alteram HEAD. GET confirma a leitura ou NoSuchKey sem presumir
     // que 403 significa ausencia. Nao usa Range: o proxy tambem pode alterar esse header.
     try {
-      const result = await this.client!.send(new GetObjectCommand(input), { abortSignal: AbortSignal.timeout(45000) });
+      const result = await this.client!.send(new GetObjectCommand(input), { abortSignal: requestSignal(signal) });
       const stream = result.Body as { destroy?: () => void } | undefined;
       stream?.destroy?.(); // Usa apenas os metadados, sem baixar o arquivo inteiro.
       return result;
@@ -83,17 +91,34 @@ export class ImageStorage {
     }
   }
 
-  async saveResearcherImage(lattesId: string, body: Buffer, localDirectory: string): Promise<string> {
+  async saveResearcherImage(lattesId: string, body: Buffer, localDirectory: string, signal?: AbortSignal, version?: string): Promise<string> {
+    if (signal?.aborted) throw new Error('Envio de imagem cancelado.');
     if (!/^\d{16}$/.test(lattesId)) throw new Error('ID Lattes invalido para salvar imagem.');
+    if (version && !/^v[0-9a-f-]{36}-[1-9]\d*$/i.test(version)) throw new Error('Versao da imagem invalida.');
     if (body.length > 20 * 1024 * 1024) throw new Error('Imagem excede 20 MiB.');
     const format = detectImageFormat(body);
-    const filename = `${lattesId}.${format.extension}`;
+    // O conteúdo identifica a foto: tentativas com bytes diferentes nunca
+    // sobrescrevem umas às outras, e fotos idênticas não acumulam cópias.
+    const immutableName = version ? `h${createHash('sha256').update(body).digest('hex')}` : undefined;
+    const directory = immutableName ? path.join(localDirectory, 'pesquisadores', lattesId) : localDirectory;
+    const filename = `${immutableName || lattesId}.${format.extension}`;
     // Mantem a copia local para recuperacao; uma falha S3 nao elimina a foto coletada.
-    await mkdir(localDirectory, { recursive: true });
-    await writeFile(path.join(localDirectory, filename), body);
-    if (this.driver === 'local') return `/static/${filename}`;
-    const key = `pesquisadores/${lattesId}`;
-    await this.putImage(key, body, format.contentType, true);
+    await mkdir(directory, { recursive: true });
+    if (signal?.aborted) throw new Error('Envio de imagem cancelado.');
+    const temporary = path.join(directory, `.${filename}.${randomUUID()}.tmp`);
+    let published = false;
+    try {
+      await writeFile(temporary, body, { signal, flag: 'wx' });
+      if (signal?.aborted) throw new Error('Envio de imagem cancelado.');
+      await rename(temporary, path.join(directory, filename));
+      published = true;
+    } finally {
+      if (!published) await rm(temporary, { force: true });
+    }
+    if (signal?.aborted) throw new Error('Envio de imagem cancelado.');
+    if (this.driver === 'local') return immutableName ? `/static/pesquisadores/${lattesId}/${filename}` : `/static/${filename}`;
+    const key = `pesquisadores/${lattesId}${immutableName ? `/${immutableName}` : ''}`;
+    await this.putImage(key, body, format.contentType, true, signal);
     return `s3://${this.bucket}/${key}`;
   }
 

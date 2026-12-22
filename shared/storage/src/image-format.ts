@@ -23,6 +23,8 @@ export function imageKeyFromStaticPath(reference: string): string | null {
   catch { return null; }
   const researcher = filename.match(/^(\d{16})\.(?:jpe?g|webp|png|gif)$/i);
   if (researcher) return `pesquisadores/${researcher[1]}`;
+  const versioned = filename.match(/^pesquisadores\/(\d{16})\/(h[0-9a-f]{64})\.(?:jpe?g|webp|png|gif)$/i);
+  if (versioned) return `pesquisadores/${versioned[1]}/${versioned[2]}`;
   if (/^instituicoes\/[^/\\?#\x00-\x1f]+\.(?:jpe?g|webp|png|gif|svg)$/i.test(filename)
       && !filename.includes('..')) return filename;
   return null;
@@ -30,5 +32,6 @@ export function imageKeyFromStaticPath(reference: string): string | null {
 
 export function isImageKey(key: string): boolean {
   return /^pesquisadores\/\d{16}$/.test(key)
+    || /^pesquisadores\/\d{16}\/h[0-9a-f]{64}$/i.test(key)
     || imageKeyFromStaticPath(`/static/${key}`) === key;
 }

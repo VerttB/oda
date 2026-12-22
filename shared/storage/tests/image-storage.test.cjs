@@ -1,9 +1,11 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { mkdtemp, readFile, rm } = require('node:fs/promises');
+const fsPromises = require('node:fs/promises');
+const { access, mkdtemp, readFile, readdir, rm } = fsPromises;
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
+const { createHash } = require('node:crypto');
 const { ImageStorage, detectImageFormat, imageKeyFromStaticPath } = require('../dist');
 const { describeStorageError, annotateStorageError } = require('../dist/operation-error');
 
@@ -35,6 +37,59 @@ test('modo local salva a extensao real sem credenciais S3', async () => {
     assert.equal(await storage.saveResearcherImage(id, png, directory), `/static/${id}.png`);
     assert.deepEqual(await readFile(path.join(directory, `${id}.png`)), png);
     assert.equal(await storage.resolveImageUrl(`/static/${id}.png`), `/static/${id}.png`);
+  } finally { storage.destroy(); await rm(directory, { recursive: true }); }
+});
+
+test('fotos de tentativas diferentes não sobrescrevem a referência publicada', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'oda-image-versions-'));
+  const storage = new ImageStorage({});
+  const versionA = 'v11111111-1111-4111-8111-111111111111-1';
+  const versionB = 'v22222222-2222-4222-8222-222222222222-2';
+  const updated = Buffer.concat([png, Buffer.from('outro-conteudo')]);
+  const immutable = `h${createHash('sha256').update(updated).digest('hex')}`;
+  try {
+    const newer = await storage.saveResearcherImage(id, updated, directory, undefined, versionB);
+    const older = await storage.saveResearcherImage(id, png, directory, undefined, versionA);
+    assert.notEqual(older, newer);
+    assert.equal(imageKeyFromStaticPath(newer), `pesquisadores/${id}/${immutable}`);
+    assert.deepEqual(await readFile(path.join(directory, 'pesquisadores', id, `${immutable}.png`)), updated);
+    assert.equal(await storage.resolveImageUrl(newer), newer);
+    const s3 = new ImageStorage(config);
+    try {
+      const url = new URL(await s3.resolveImageUrl(`s3://imagens/pesquisadores/${id}/${immutable}`));
+      assert.equal(url.pathname, `/imagens/pesquisadores/${id}/${immutable}`);
+    } finally { s3.destroy(); }
+    await assert.rejects(storage.saveResearcherImage(id, png, directory, undefined, '../foto'), /invalida/);
+  } finally { storage.destroy(); await rm(directory, { recursive: true }); }
+});
+
+test('foto cancelada antes da gravação não cria arquivo local', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'oda-image-cancel-'));
+  const storage = new ImageStorage({});
+  const controller = new AbortController();
+  controller.abort();
+  try {
+    await assert.rejects(storage.saveResearcherImage(id, png, directory, controller.signal), /cancelado/);
+    await assert.rejects(access(path.join(directory, `${id}.png`)), { code: 'ENOENT' });
+  } finally { storage.destroy(); await rm(directory, { recursive: true }); }
+});
+
+test('cancelamento durante gravação preserva a foto anterior e remove o temporário', async t => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'oda-image-interrupted-'));
+  const storage = new ImageStorage({});
+  const controller = new AbortController();
+  const originalWrite = fsPromises.writeFile;
+  const previous = Buffer.from('foto-anterior');
+  await originalWrite(path.join(directory, `${id}.png`), previous);
+  t.mock.method(fsPromises, 'writeFile', async filename => {
+    await originalWrite(filename, 'parcial');
+    controller.abort();
+    throw new Error('gravação interrompida');
+  });
+  try {
+    await assert.rejects(storage.saveResearcherImage(id, png, directory, controller.signal), /interrompida/);
+    assert.deepEqual(await readFile(path.join(directory, `${id}.png`)), previous);
+    assert.deepEqual(await readdir(directory), [`${id}.png`]);
   } finally { storage.destroy(); await rm(directory, { recursive: true }); }
 });
 
