@@ -15,6 +15,7 @@ replace('@oda/database', {
     StatusItemLog: enums('SUCESSO', 'ERRO'), TipoEntidadeLog: enums('GRUPO'),
     ModuloSistema: enums('SCRAPER'), ModoExecucao: enums('APENAS_DGP'),
     PipelineEtapa: enums('SCRAPE_GROUP_PAGE', 'RH_DETALHES', 'INSTITUICOES_PARCEIRAS', 'LINHA_PESQUISA'),
+    findRegionalCimatecDgpIds: async () => new Set(),
     SharedPipelineLogger: class {
         async startPipelineLogger(_module, group) { state.sessions.push(group); return 'session'; }
         async pipelineLogItem(id, step, status, options) {

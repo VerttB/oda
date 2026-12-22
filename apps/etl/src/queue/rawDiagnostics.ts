@@ -1,7 +1,7 @@
 import { opendir, stat } from "node:fs/promises";
 import path from "node:path";
 import { getEtlDataPaths } from "../commom/config";
-import { DataScope, etlGroupJobId, etlResearcherJobId } from "@oda/queue";
+import { DataScope, etlGroupJobId, etlResearcherJobId, parseCollectionFileName } from "@oda/queue";
 type Queue = {
   getJob(
     id: string,
@@ -42,7 +42,8 @@ export async function inspectRaw(
       throw e;
     }
     for await (const file of handle) {
-      if (!file.isFile() || !/^\d{16}\.json$/.test(file.name)) continue;
+      const collection = parseCollectionFileName(file.name);
+      if (!file.isFile() || !collection) continue;
       const info = await stat(path.join(dir, file.name));
       result.total++;
       result.bytes += info.size;
@@ -50,7 +51,7 @@ export async function inspectRaw(
       if (!result.maisAntigoEm || date < result.maisAntigoEm)
         result.maisAntigoEm = date;
       if (result.amostra.length >= limit) continue;
-      const id = path.basename(file.name, ".json");
+      const id = collection.id;
       const job = await queue.getJob(
         kind === "dgp" ? etlGroupJobId(id) : etlResearcherJobId(id),
       );

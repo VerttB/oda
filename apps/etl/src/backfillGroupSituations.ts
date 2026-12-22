@@ -4,9 +4,10 @@ import { PrismaClient, Situacao, prismaConfig } from '@oda/database';
 import { mapDgpGroupSituation } from './commom/groupSituation';
 import { PROCESSED_DATA_DIR, SIMCC_PROCESSED_DATA_DIR } from './commom/config';
 import './queue/env';
+import { parseCollectionFileName } from '@oda/queue';
 
 type Scope = 'default' | 'simcc' | 'all';
-type Candidate = { situacao: Situacao; files: string[] };
+type Candidate = { situacao: Situacao; files: string[]; version: bigint };
 
 const prisma = new PrismaClient(prismaConfig);
 
@@ -65,14 +66,20 @@ function readCandidates(directories: string[]) {
         const dgpId = rawDgpId.trim();
 
         const situacao = mapDgpGroupSituation(data.situacao);
+        const version = parseCollectionFileName(file)?.version ?? 0n;
         const previous = candidates.get(dgpId);
+        if (previous && version < previous.version) continue;
+        if (!previous || version > previous.version) {
+          candidates.set(dgpId, { situacao, files: [filePath], version });
+          conflicts.delete(dgpId);
+          continue;
+        }
         if (previous && previous.situacao !== situacao) {
           conflicts.add(dgpId);
           console.warn(`[Conflito] ${dgpId}: arquivos com situacoes diferentes; nenhum sera aplicado.`);
           continue;
         }
-        if (previous) previous.files.push(filePath);
-        else candidates.set(dgpId, { situacao, files: [filePath] });
+        previous.files.push(filePath);
       } catch (error) {
         console.warn(`[Ignorado] ${filePath}: ${error instanceof Error ? error.message : String(error)}`);
         ignored++;

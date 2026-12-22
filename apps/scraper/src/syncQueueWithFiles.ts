@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { PrismaClient, prismaConfig, FilaExtracaoStatus } from '@oda/database';
+import { collectionFileName } from '@oda/queue';
 
 const prisma = new PrismaClient(prismaConfig);
 
@@ -17,13 +18,13 @@ async function syncQueueWithFiles() {
   // 1. Sincronização da Fila de Grupos
   const pendingGroups = await prisma.filaExtracaoGrupo.findMany({
     where: { status: FilaExtracaoStatus.PENDENTE },
-    select: { dgpId: true }
+    select: { dgpId: true, versaoColeta: true }
   });
   console.log(`🔍 [Grupos] Analisando ${pendingGroups.length} grupos com status PENDENTE...`);
 
   const groupsToComplete: string[] = [];
   for (const g of pendingGroups) {
-    const fileName = `${g.dgpId.trim()}.json`;
+    const fileName = g.versaoColeta > 0n ? collectionFileName(g.dgpId.trim(), g.versaoColeta) : `${g.dgpId.trim()}.json`;
     const inRaw = fs.existsSync(path.join(rawDgpDir, fileName));
     const inProcessed = fs.existsSync(path.join(processedDgpDir, fileName));
 
@@ -50,14 +51,14 @@ async function syncQueueWithFiles() {
   // 2. Sincronização da Fila de Pesquisadores
   const pendingResearchers = await prisma.filaExtracaoPesquisador.findMany({
     where: { status: FilaExtracaoStatus.PENDENTE },
-    select: { lattesId: true }
+    select: { lattesId: true, versaoColeta: true }
   });
   console.log(`\n🔍 [Pesquisadores] Analisando ${pendingResearchers.length} pesquisadores com status PENDENTE...`);
 
   const researchersToComplete: string[] = [];
   for (const r of pendingResearchers) {
     if (!r.lattesId) continue;
-    const fileName = `${r.lattesId.trim()}.json`;
+    const fileName = r.versaoColeta > 0n ? collectionFileName(r.lattesId.trim(), r.versaoColeta) : `${r.lattesId.trim()}.json`;
     const inRaw = fs.existsSync(path.join(rawLattesDir, fileName));
     const inProcessed = fs.existsSync(path.join(processedLattesDir, fileName));
 

@@ -137,6 +137,22 @@ function setup() {
 }
 
 describe('FilasService', () => {
+  it('exibe o resultado e o progresso da retenção na fila de despacho', async () => {
+    const { service, setStoredEtlDispatchJob } = setup();
+    const resultadoRetencao = { scope: 'default', apply: true, arquivos: 4, bytes: 1024, removidos: 4 };
+    const requestId = randomUUID();
+    setStoredEtlDispatchJob({
+      id: 'retencao-1', name: JOB_NAMES.ETL_COLLECTION_RETENTION,
+      data: { version: 1, requestId, requestedAt: new Date().toISOString(), tipo: 'TODOS', ids: [], scope: 'default' },
+      progress: { etapa: 'LIMPANDO_VERSOES', percentual: 20, progressoEm: new Date().toISOString() },
+      returnvalue: { requestId, pipelineLogId: null, grupos: 0, pesquisadores: 0, retencao: resultadoRetencao },
+      opts: { attempts: 3 }, getState: async () => 'completed',
+    });
+    const response = EtlDispatchJobResponseSchema.parse(await service.findEtlDispatchJob('retencao-1'));
+    expect(response.operacao).toBe('LIMPEZA_VERSOES');
+    expect(response.progresso.etapa).toBe('LIMPANDO_VERSOES');
+    expect(response.resultadoRetencao).toEqual(resultadoRetencao);
+  });
   it('encaminha despacho SIMCC para a fila propria e permite consultar e pausar essa fila', async () => {
     const { service, simcc, etlDispatchQueue } = setup();
     const result = await service.enqueueEtl({ tipo: 'GRUPOS', ids: [], escopo: 'simcc' });

@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { prismaConfig, PrismaClient, TipoPesquisador, FormacaoAcademica, SharedPipelineLogger, ModuloSistema, ModoExecucao, StatusSessao, StatusItemLog, TipoErroColeta, TipoEntidadeLog, TipoRelacaoGrupoInstituicao, PipelineEtapa, Situacao } from '@oda/database';
-import { EtlInputError, inspectEtlFile, moveEtlFileToProcessed } from './commom/etlFile';
+import { assertPipelineFence, type PipelineFence, prismaConfig, PrismaClient, TipoPesquisador, FormacaoAcademica, SharedPipelineLogger, ModuloSistema, ModoExecucao, StatusSessao, StatusItemLog, TipoErroColeta, TipoEntidadeLog, TipoRelacaoGrupoInstituicao, PipelineEtapa, Situacao } from '@oda/database';
+import { assertLegacyCollection, EtlInputError, inspectEtlFile, moveEtlFileWithFence } from './commom/etlFile';
 import { mapDgpGroupSituation } from './commom/groupSituation';
 import type { DataScope } from '@oda/queue';
 import { verifyGroupPersistence } from './dgp/verifyPersistence';
@@ -31,7 +31,7 @@ function resolveQueueDgpId(data: any, jsonPath: string): string {
     return data.id_dgp || data.idDgp || path.basename(jsonPath, '.json');
 }
 
-export async function saveGroupToDb(data: any, reportProgress: GroupEtlProgressReporter = async () => {}) {
+export async function saveGroupToDb(data: any, reportProgress: GroupEtlProgressReporter = async () => {}, assertActive: () => void = () => {}, fence?: PipelineFence) {
     const dgpId = data.idDgp;
     let grupoId = "";
 
@@ -39,6 +39,8 @@ export async function saveGroupToDb(data: any, reportProgress: GroupEtlProgressR
         const situacao = mapDgpGroupSituation(data.situacao);
         await reportProgress({ etapa: 'SALVANDO_GRUPO', percentual: 20, itensProcessados: null, itensTotal: null });
         const grupo = await prisma.$transaction(async (tx) => {
+            assertActive();
+            if (fence) await assertPipelineFence(tx, fence);
             const filaGrupo = await tx.filaExtracaoGrupo.findFirst({ where: { dgpId } });
             const estado = await tx.estado.findUnique({
                 where: { sigla: data.endereco?.uf?.trim() || 'BA' }
@@ -104,6 +106,7 @@ export async function saveGroupToDb(data: any, reportProgress: GroupEtlProgressR
             });
 
             for (const item of instituicoesGrupo) {
+                assertActive();
                 const estadoVinculoId = await getEstadoIdByUf(tx, item.uf, estado?.id);
                 const instituicaoVinculo = item.tipoRelacao === TipoRelacaoGrupoInstituicao.SEDE
                     ? instituicao
@@ -135,6 +138,7 @@ export async function saveGroupToDb(data: any, reportProgress: GroupEtlProgressR
                 await upsertGrupoAreaPrincipalDgp(tx, grupo.id, areaHierarchy, areaSourceField);
             }
 
+            assertActive();
             return grupo;
         }, { timeout: 60000 });
 
@@ -144,12 +148,15 @@ export async function saveGroupToDb(data: any, reportProgress: GroupEtlProgressR
         if (data.linhas && Array.isArray(data.linhas)) {
             await reportProgress({ etapa: 'SALVANDO_LINHAS', percentual: 45, itensProcessados: 0, itensTotal: data.linhas.length });
             await prisma.$transaction(async (tx) => {
+                assertActive();
+                if (fence) await assertPipelineFence(tx, fence);
                 await tx.membroLinhaPesquisa.deleteMany({ where: { linhaPesquisa: { grupoId } } });
                 await tx.linhaPesquisaPalavraChave.deleteMany({ where: { linhaPesquisa: { grupoId } } });
                 await tx.linhaPesquisaSetorAplicacao.deleteMany({ where: { linhaPesquisa: { grupoId } } });
                 await tx.linhaPesquisa.deleteMany({ where: { grupoId } });
 
                 for (const linha of data.linhas) {
+                    assertActive();
                     if (!linha.nome) continue;
 
                     const palavras = linha.palavrasChave || [];
@@ -167,6 +174,7 @@ export async function saveGroupToDb(data: any, reportProgress: GroupEtlProgressR
 
                     console.log(`[ETL] 🔬 Linha de Pesquisa criada -> ID: ${novaLinha.id} | Nome: "${novaLinha.titulo}"`);
                 }
+                assertActive();
             }, { timeout: 60000 });
             await reportProgress({ etapa: 'SALVANDO_LINHAS', percentual: 55, itensProcessados: data.linhas.length, itensTotal: data.linhas.length });
             console.log(`[ETL] ✅ Linhas de pesquisa inseridas e confirmadas.`);
@@ -175,7 +183,10 @@ export async function saveGroupToDb(data: any, reportProgress: GroupEtlProgressR
         if (data.membros && Array.isArray(data.membros)) {
             await reportProgress({ etapa: 'SALVANDO_PESQUISADORES', percentual: 65, itensProcessados: 0, itensTotal: data.membros.length });
             await prisma.$transaction(async (tx) => {
+                assertActive();
+                if (fence) await assertPipelineFence(tx, fence);
                 for (const membro of data.membros) {
+                    assertActive();
                     if (!membro.nome) continue;
                     const cleanLattes = membro.lattes && membro.lattes.trim().length > 0 ? membro.lattes.trim() : null;
 
@@ -302,6 +313,7 @@ export async function saveGroupToDb(data: any, reportProgress: GroupEtlProgressR
                         }
                     }
                 }
+                assertActive();
             }, { timeout: 60000 });
             await reportProgress({ etapa: 'SALVANDO_PESQUISADORES', percentual: 85, itensProcessados: data.membros.length, itensTotal: data.membros.length });
             console.log(`[ETL] 👥 Pesquisadores vinculados ao grupo.`);
@@ -329,6 +341,8 @@ export async function processGroupEtlFile(
     expectedDgpId?: string,
     reportProgress: GroupEtlProgressReporter = async () => {},
     scope: DataScope = 'default',
+    assertActive: () => void = () => {},
+    fence?: PipelineFence,
 ): Promise<GroupEtlResult> {
     await reportProgress({ etapa: 'LENDO_JSON', percentual: 5, itensProcessados: null, itensTotal: null });
     if (!fs.existsSync(jsonPath)) throw new Error(`Arquivo de grupo nao encontrado: ${jsonPath}`);
@@ -350,13 +364,16 @@ export async function processGroupEtlFile(
     if (expectedDgpId && dgpId !== expectedDgpId) {
         throw new EtlInputError(`O JSON pertence ao grupo ${dgpId}, mas o job esperava ${expectedDgpId}.`);
     }
+    if (!fence) await assertLegacyCollection(prisma, 'dgp', dgpId, fileInfo.arquivoJson);
     groupData.idDgp = dgpId;
 
-    await saveGroupToDb(groupData, reportProgress);
+    await saveGroupToDb(groupData, reportProgress, assertActive, fence);
+    assertActive();
     const verificacao=await verifyGroupPersistence(prisma,groupData);
     console.log('[ETL] Conferência JSON/banco.',{dgpId,...verificacao});
     await reportProgress({ etapa: 'MOVENDO_ARQUIVO', percentual: 95, itensProcessados: null, itensTotal: null });
-    const arquivoMovido = moveEtlFileToProcessed(jsonPath, 'dgp', scope,fileInfo.hashArquivo);
+    assertActive();
+    const arquivoMovido = await moveEtlFileWithFence(prisma, jsonPath, 'dgp', scope, fileInfo.hashArquivo, assertActive, fence);
     const result = {
         dgpId,
         arquivoJson: fileInfo.arquivoJson,

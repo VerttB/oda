@@ -120,11 +120,14 @@ class FakePage extends EventEmitter {
         return `<div class="informacoes-autor"><ul><li><span>ID Lattes: ${state.wrongId ? '9999999999999999' : this.id}</span></li><li>Atualizado</li></ul></div>`;
     }
     url() { return 'https://buscatextual.cnpq.br/buscatextual/cv.do'; }
-    request = { get: async () => ({
-        ok: () => true,
-        body: async () => state.invalidImage ? Buffer.from('<html>erro na origem</html>') : fixturePhoto,
-        dispose: async () => { state.responsesDisposed++; },
-    }) };
+    request = { get: async () => {
+        if (state.photoGate) { state.photoStarted(); await state.photoGate; }
+        return {
+            ok: () => true,
+            body: async () => state.invalidImage ? Buffer.from('<html>erro na origem</html>') : fixturePhoto,
+            dispose: async () => { state.responsesDisposed++; },
+        };
+    } };
     isClosed() { return this.closed; }
     async close() { this.closed = true; this.emit('close'); }
 }
@@ -136,6 +139,7 @@ class FakeCrawler {
         this.browserPool = { destroy: async () => { state.destroyed++; } };
     }
     async addRequests(requests) { this.requests = requests; }
+    stop() { state.stopped = true; }
     async run() {
         if (state.dgpOnly) return;
         for (const request of this.requests) {
@@ -171,7 +175,7 @@ config.saveJson = data => {
     state.saved.push(data);
     return 123;
 };
-const { runLattesScraper } = require('../src/scrapers/lattesScraper');
+const { runLattesScraper, collectLattesResearcher } = require('../src/scrapers/lattesScraper');
 const { runDgpScraper } = require('../src/scrapers/dgpScraper');
 
 beforeEach(() => {
@@ -182,8 +186,7 @@ beforeEach(() => {
     };
 });
 
-test('salva o JSON, conclui o item, libera foto e popup e agrega metricas', async t => {
-    t.mock.method(fs.promises, 'writeFile', async () => {});
+test('salva o JSON, conclui o item, libera foto e popup e agrega metricas', async () => {
     await runLattesScraper();
     assert.equal(state.query.take, 500);
     assert.deepEqual(state.transitions.map(t => t.status), ['PROCESSANDO', 'CONCLUIDO']);
@@ -195,6 +198,33 @@ test('salva o JSON, conclui o item, libera foto e popup e agrega metricas', asyn
     assert.equal(state.finished.status, 'CONCLUIDO');
     assert.equal(state.finished.metadata.tamanhoTotalBytes, 123);
     assert.equal(state.finished.metadata.pesquisadoresPendentes, 0);
+});
+
+test('perda do lock durante download da foto encerra o navegador sem publicar foto ou JSON', async t => {
+    let releasePhoto, startedPhoto;
+    state.photoGate = new Promise(resolve => { releasePhoto = resolve; });
+    const started = new Promise(resolve => { startedPhoto = resolve; });
+    state.photoStarted = startedPhoto;
+    let writes = 0;
+    t.mock.method(fs.promises, 'writeFile', async () => { writes++; });
+    const controller = new AbortController();
+    const progress = async () => { if (controller.signal.aborted) throw new Error('Lock perdido'); };
+    const running = collectLattesResearcher(state.targets[0], progress, controller.signal);
+    await Promise.race([
+        started,
+        running.then(() => { throw new Error('Coleta terminou antes do download simulado.'); }),
+        new Promise((_, reject) => {
+            const timer = setTimeout(() => reject(new Error('Download simulado não iniciou.')), 10000);
+            timer.unref();
+        }),
+    ]);
+    controller.abort();
+    releasePhoto();
+    await assert.rejects(running, /Lock/);
+    assert.equal(writes, 0);
+    assert.equal(state.saved.length, 0);
+    assert.equal(state.stopped, true);
+    assert.equal(state.destroyed, 1);
 });
 
 test('falha ao gravar JSON nunca conclui a fila e fecha todos os popups', async () => {
@@ -247,8 +277,7 @@ test('homonimo com ID diferente nao gera JSON e registra nao encontrado', async 
     assert.equal(state.finished.metadata.retries, 0);
 });
 
-test('queda no meio do lote preserva os nao iniciados e as metricas ja coletadas', async t => {
-    t.mock.method(fs.promises, 'writeFile', async () => {});
+test('queda no meio do lote preserva os nao iniciados e as metricas ja coletadas', async () => {
     state.targets = Array.from({ length: 30 }, (_, i) => ({ nome: `Pessoa ${i}`, lattesId: String(i + 1).padStart(16, '0') }));
     state.fatal = true;
     await assert.rejects(runLattesScraper(), /Storage indisponivel/);

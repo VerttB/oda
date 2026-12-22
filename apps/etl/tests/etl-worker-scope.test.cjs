@@ -1,14 +1,15 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
 const queueModule = require.resolve('@oda/queue');
 const queues = require(queueModule);
 const created = [];
 
-class FakeWorker {
-    constructor(name) { this.name = name; created.push(name); }
-    on() {}
+class FakeWorker extends EventEmitter {
+    constructor(name, processor, opts) { super(); this.name = name; this.processor = processor; this.opts = opts; created.push(name); }
     async run() {}
-    async close() {}
+    async close() { this.emit('closed'); }
+    cancelJob(_id, reason) { this.controller?.abort(reason); return true; }
 }
 
 require.cache[queueModule].exports = { ...queues, Worker: FakeWorker };
@@ -48,6 +49,26 @@ test('consumidores iniciam antes de concluir uma reconciliação lenta', async (
         await execution;
     } finally {
         release();
+        FakeWorker.prototype.run = originalRun;
+    }
+});
+
+test('perda do lock cancela a tentativa de despacho antes de iniciar trabalho', async () => {
+    const originalRun = FakeWorker.prototype.run;
+    let cancelamentoConferido = false;
+    FakeWorker.prototype.run = async function () {
+        if (this.name !== 'dispatch') return;
+        this.controller = new AbortController();
+        this.emit('lockRenewalFailed', ['job-despacho']);
+        await assert.rejects(this.processor({}, 'token', this.controller.signal), /Lock do despacho perdido/);
+        cancelamentoConferido = true;
+    };
+    const queue = name => ({ name, async setGlobalConcurrency() {} });
+    const repository = { scope: 'simcc', async *openBatches() {} };
+    try {
+        await runEtlWorkers(queue('groups'), queue('researchers'), queue('dispatch'), repository);
+        assert.equal(cancelamentoConferido, true);
+    } finally {
         FakeWorker.prototype.run = originalRun;
     }
 });

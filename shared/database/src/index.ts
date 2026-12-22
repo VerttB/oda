@@ -40,6 +40,7 @@ export {
 export * from './pipelineLogger';
 export * from './simcc';
 export * from './pipelineTelemetry';
+export * from './pipelineFence';
 export * from './pipelineRetention';
 export * from './dataConsistency';
 export * from './name-search';

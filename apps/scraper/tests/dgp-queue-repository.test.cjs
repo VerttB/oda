@@ -18,7 +18,7 @@ test('reconciliacao DGP separa lotes gerais, SIMCC e legados', async () => {
 });
 
 function database() {
-    let state = { pipelines: {}, items: {}, groups: {} };
+    let state = { pipelines: {}, items: {}, groups: {}, executions: {}, fences: {} };
     let failCommit = false;
     const table = (name, key = 'id') => ({
         async create({ data }) {
@@ -43,7 +43,27 @@ function database() {
     });
     const client = {
         pipelineLog: table('pipelines'), pipelineLogItem: table('items'), filaExtracaoGrupo: table('groups', 'dgpId'),
-        async $queryRaw() {},
+        async $queryRaw(strings, ...values) {
+            const sql = strings.join('');
+            if (sql.includes('INSERT INTO pipeline_fence')) {
+                const [key, pipelineId, itemId] = values;
+                const row = { geracao: (state.fences[key]?.geracao ?? 0n) + 1n, pipeline_log_id: pipelineId, pipeline_item_id: itemId };
+                state.fences[key] = row;
+                return [structuredClone(row)];
+            }
+            if (sql.includes('FROM pipeline_fence')) return state.fences[values[0]] ? [structuredClone(state.fences[values[0]])] : [];
+            assert.match(sql, /FROM pipeline_log/);
+            return [];
+        },
+        async $executeRaw(strings, itemId, pipelineId) {
+            assert.match(strings.join(''), /INSERT INTO pipeline_item_execucao/);
+            assert.ok(state.pipelines[pipelineId]);
+            const execution = state.executions[itemId] ?? { pipelineLogId: pipelineId, tentativas: 0 };
+            assert.equal(execution.pipelineLogId, pipelineId);
+            execution.tentativas++;
+            state.executions[itemId] = execution;
+            return 1;
+        },
         async $transaction(callback) {
             const previous = structuredClone(state);
             try {
@@ -66,6 +86,10 @@ async function fixture(count = 1) {
     const result = { dgpId: data.dgpId, arquivoJson: `${data.dgpId}.json`, tamanhoTotalBytes: 120,
         membrosExtraidos: 2, linhasExtraidas: 1, instituicoesExtraidas: 1, pesquisadoresEnfileirados: 2 };
     return { db, repository, batch, data, result };
+}
+
+function versionedResult(result, data, fence) {
+    return { ...result, dgpId: data.dgpId, arquivoJson: `${data.dgpId}-v${fence.generation}.json` };
 }
 
 for (const { name, ids, expected } of [
@@ -95,8 +119,8 @@ test('publicacao com apenas um grupo aceito atualiza dgpId e preserva o lote ja 
     assert.equal(s.db.state().pipelines[s.batch.id].dgpId, accepted.dgpId);
     assert.deepEqual(s.db.state().pipelines[s.batch.id].metadata.jobs, [accepted]);
 
-    await s.repository.begin(accepted);
-    await s.repository.settle(accepted, { ...s.result, dgpId: accepted.dgpId });
+    const { fence } = await s.repository.begin(accepted);
+    await s.repository.settle(accepted, versionedResult(s.result, accepted, fence), undefined, 0, fence);
     assert.equal(s.db.state().pipelines[s.batch.id].dgpId, accepted.dgpId);
     assert.equal(s.db.state().pipelines[s.batch.id].status, 'CONCLUIDO');
     assert.equal(s.db.state().items[accepted.pipelineItemId].entidadeId, accepted.dgpId);
@@ -125,8 +149,8 @@ test('publicacao sem grupos aceitos limpa dgpId do lote unitario', async () => {
 
 test('sucesso antes do fim da publicacao so encerra o lote depois de sela-lo', async () => {
     const s = await fixture();
-    await s.repository.begin(s.data);
-    await s.repository.settle(s.data, s.result);
+    const { fence } = await s.repository.begin(s.data);
+    await s.repository.settle(s.data, versionedResult(s.result, s.data, fence), undefined, 0, fence);
     assert.equal(s.db.state().pipelines[s.batch.id].status, 'EMANDAMENTO');
     assert.equal(s.db.state().pipelines[s.batch.id].dgpId, s.data.dgpId);
     await s.repository.seal(s.batch, s.batch.jobs);
@@ -140,21 +164,23 @@ test('sucesso antes do fim da publicacao so encerra o lote depois de sela-lo', a
 test('redelivery apos sucesso nao repete a coleta nem incrementa os totais', async () => {
     const s = await fixture();
     await s.repository.seal(s.batch, s.batch.jobs);
-    await s.repository.begin(s.data);
-    await s.repository.settle(s.data, s.result);
-    assert.deepEqual(await s.repository.begin(s.data), s.result);
-    await s.repository.settle(s.data, s.result);
+    const { fence } = await s.repository.begin(s.data);
+    const result = versionedResult(s.result, s.data, fence);
+    await s.repository.settle(s.data, result, undefined, 0, fence);
+    assert.deepEqual(await s.repository.begin(s.data), { cached: result, fence: null });
+    await s.repository.settle(s.data, result, undefined, 0, fence);
     assert.equal(Object.keys(s.db.state().items).length, 1);
     assert.equal(s.db.state().groups[s.data.dgpId].tentativas, 1);
+    assert.equal(s.db.state().executions[s.data.pipelineItemId].tentativas, 1);
     assert.equal(s.db.state().pipelines[s.batch.id].metadata.tamanhoTotalBytes, 120);
 });
 
 test('falha de commit reverte fila, item e contadores juntos', async () => {
     const s = await fixture();
     await s.repository.seal(s.batch, s.batch.jobs);
-    await s.repository.begin(s.data);
+    const { fence } = await s.repository.begin(s.data);
     s.db.fail();
-    await assert.rejects(s.repository.settle(s.data, s.result), /Commit indisponivel/);
+    await assert.rejects(s.repository.settle(s.data, versionedResult(s.result, s.data, fence), undefined, 0, fence), /Commit indisponivel/);
     assert.equal(s.db.state().groups[s.data.dgpId].status, 'PROCESSANDO');
     assert.equal(Object.keys(s.db.state().items).length, 0);
     assert.equal(s.db.state().pipelines[s.batch.id].quantidadeSucessos, 0);
@@ -164,12 +190,14 @@ test('duas tentativas preservam inicio; erro final encerra apenas seu grupo', as
     const s = await fixture(2);
     await s.repository.seal(s.batch, s.batch.jobs);
     assert.equal(s.db.state().pipelines[s.batch.id].dgpId, null);
-    await s.repository.begin(s.data);
+    const { fence: oldFence } = await s.repository.begin(s.data);
     const start = s.db.state().groups[s.data.dgpId].processamentoIniciadoEm;
-    await s.repository.begin(s.data);
+    const { fence } = await s.repository.begin(s.data);
     assert.deepEqual(s.db.state().groups[s.data.dgpId].processamentoIniciadoEm, start);
     assert.equal(s.db.state().groups[s.data.dgpId].tentativas, 2);
-    await s.repository.settle(s.data, null, 'Processo caiu', 4);
+    assert.equal(s.db.state().executions[s.data.pipelineItemId].tentativas, 2);
+    await assert.rejects(s.repository.publishCollection(s.data, oldFence, async () => assert.fail('Posse obsoleta')), /Tentativa substituída/);
+    await s.repository.settle(s.data, null, 'Processo caiu', 4, fence);
     const state = s.db.state();
     assert.equal(state.groups[s.data.dgpId].status, 'ERRO');
     assert.equal(state.groups[s.data.dgpId].ultimoErroId, s.data.pipelineItemId);
@@ -178,8 +206,8 @@ test('duas tentativas preservam inicio; erro final encerra apenas seu grupo', as
     assert.equal(state.pipelines[s.batch.id].dgpId, null);
     assert.equal(state.items[s.data.pipelineItemId].entidadeId, s.data.dgpId);
     const second = s.batch.jobs[1];
-    await s.repository.begin(second);
-    await s.repository.settle(second, { ...s.result, dgpId: second.dgpId });
+    const { fence: secondFence } = await s.repository.begin(second);
+    await s.repository.settle(second, versionedResult(s.result, second, secondFence), undefined, 0, secondFence);
     assert.equal(s.db.state().pipelines[s.batch.id].status, 'ERRO');
     assert.equal(s.db.state().pipelines[s.batch.id].registrosProcessados, 2);
     assert.equal(s.db.state().pipelines[s.batch.id].dgpId, null);

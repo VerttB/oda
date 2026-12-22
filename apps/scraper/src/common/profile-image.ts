@@ -3,7 +3,7 @@ import { log } from 'crawlee';
 import { getImageStorage } from '@oda/storage';
 import { IMAGE_DIR } from './config';
 
-export async function downloadProfileImage(page: Page, lattesId: string): Promise<string | null> {
+export async function downloadProfileImage(page: Page, lattesId: string, assertActive: () => void = () => {}, signal?: AbortSignal, version?: string): Promise<string | null> {
   let buffer: Buffer | undefined;
   try {
     const image = page.locator('img.foto').first();
@@ -19,8 +19,9 @@ export async function downloadProfileImage(page: Page, lattesId: string): Promis
     log.warning(`[Lattes] Nao foi possivel baixar a foto de ${lattesId}: ${error.message}`);
     return null;
   }
+  assertActive();
   // Falhas no storage sobem ao handler: nao anunciar sucesso com uma foto nao enviada.
-  const reference = await getImageStorage().saveResearcherImage(lattesId, buffer, IMAGE_DIR);
+  const reference = await getImageStorage().saveResearcherImage(lattesId, buffer, IMAGE_DIR, signal, version);
   log.info('[Lattes] Foto armazenada.', { lattesId, storage: getImageStorage().driver });
   return reference;
 }

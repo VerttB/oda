@@ -5,6 +5,7 @@ import { PROCESSED_DATA_DIR } from './commom/config';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Qualis } from '@oda/database';
+import { latestCollectionFileNames } from '@oda/queue';
 
 const prisma = new PrismaClient(prismaConfig);
 
@@ -156,7 +157,7 @@ async function runFixQualis() {
         return;
     }
 
-    const files = fs.readdirSync(lattesFolder).filter(f => f.endsWith('.json'));
+    const files = latestCollectionFileNames(fs.readdirSync(lattesFolder));
     console.log(`[QUALIS] Encontrados ${files.length} arquivos JSON.`);
 
     let countUpdated = 0;

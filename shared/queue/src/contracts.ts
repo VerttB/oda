@@ -1,3 +1,5 @@
+import { parseCollectionFileName } from './collectionFiles';
+
 export const QUEUE_NAMES = {
   AI: 'oda-ai',
   DGP_SCRAPER_SIMCC: 'oda-dgp-scraper-simcc',
@@ -21,6 +23,7 @@ export const JOB_NAMES = {
   ETL_GROUP: 'etl-group',
   ETL_RESEARCHER: 'etl-researcher',
   ETL_DISPATCH: 'etl-dispatch',
+  ETL_COLLECTION_RETENTION: 'etl-collection-retention',
   BACKUP_DB: 'backup-database',
   REFRESH_MV: 'refresh-materialized-view',
   CLEANUP_LOGS: 'cleanup-old-logs',
@@ -258,6 +261,15 @@ export type EtlDispatchResult = {
   pipelineLogId: string | null;
   grupos: number;
   pesquisadores: number;
+  retencao?: CollectionRetentionResult;
+};
+
+export type CollectionRetentionResult = {
+  scope: DataScope;
+  apply: boolean;
+  arquivos: number;
+  bytes: number;
+  removidos: number;
 };
 
 export function validateEtlDispatchJob(data: unknown): asserts data is EtlDispatchJob {
@@ -280,10 +292,13 @@ export function validateEtlDispatchJob(data: unknown): asserts data is EtlDispat
   }
 }
 
-function validateEtlFileManifest(value: Partial<EtlFileJobManifest> | null) {
+function validateEtlFileManifest(value: Partial<EtlFileJobManifest> | null, id: string) {
   validateManifest(value);
   if (typeof value?.arquivoJson !== 'string' || !/^[^/\\]+\.json$/i.test(value.arquivoJson)) {
     throw new Error('O job ETL deve informar apenas o nome de um arquivo JSON.');
+  }
+  if (parseCollectionFileName(value.arquivoJson)?.id !== id) {
+    throw new Error('O nome do arquivo ETL deve corresponder ao identificador do job.');
   }
   if (!Number.isInteger(value.tamanhoBytes) || Number(value.tamanhoBytes) < 0) {
     throw new Error('O tamanho do arquivo ETL deve ser um inteiro nao negativo.');
@@ -299,7 +314,7 @@ export function validateEtlGroupJob(data: unknown): asserts data is EtlGroupJob 
     throw new Error('O dgpId do job ETL deve conter exatamente 16 digitos.');
   }
   validateDataScope(value.scope);
-  validateEtlFileManifest(value);
+  validateEtlFileManifest(value, value.dgpId);
 }
 
 export function validateEtlResearcherJob(data: unknown): asserts data is EtlResearcherJob {
@@ -307,7 +322,7 @@ export function validateEtlResearcherJob(data: unknown): asserts data is EtlRese
   if (!value || typeof value.lattesId !== 'string' || !/^\d{16}$/.test(value.lattesId)) {
     throw new Error('O lattesId do job ETL deve conter exatamente 16 digitos.');
   }
-  validateEtlFileManifest(value);
+  validateEtlFileManifest(value, value.lattesId);
 }
 
 export function validateDiscoverDgpGroupsJob(data: unknown): asserts data is DiscoverDgpGroupsJob {

@@ -20,6 +20,10 @@ const pipelineLogger = new SharedPipelineLogger(prisma);
 
 export type DgpProgressUpdate = Omit<DgpJobProgress, 'progressoEm'>;
 export type DgpProgressReporter = (progress: DgpProgressUpdate) => Promise<void>;
+export type DgpPublication = {
+    fileName: string;
+    publish: (data: ReturnType<DGPExtractor['extractGroupMirror']>) => Promise<{ tamanhoTotalBytes: number; pesquisadoresEnfileirados: number }>;
+};
 
 const noopProgress: DgpProgressReporter = async () => {};
 
@@ -252,6 +256,7 @@ export async function scrapeGroupPage(
     recoveryStats = createDgpRecoveryStats(),
     reportProgress: DgpProgressReporter = noopProgress,
     scope: DataScope = 'default',
+    publication?: DgpPublication,
 ) {
 
     log.info(`[Scraper] Extraindo dados detalhados do Grupo ID: ${dgpId}`);
@@ -405,13 +410,14 @@ export async function scrapeGroupPage(
             itensProcessados: null, itensTotal: null,
         });
         data.idDgp = dgpId;
-        const tamanhoTotalBytes = saveJson(data, getDgpDataDir(scope), dgpId);
+        const published = publication ? await publication.publish(data) : null;
+        const tamanhoTotalBytes = published?.tamanhoTotalBytes ?? saveJson(data, getDgpDataDir(scope), dgpId);
         log.info(`Grupo ${dgpId} extraído e salvo com sucesso.`);
 
         // Filtra pesquisadores e líderes do grupo
         const pesquisadoresParaScrapear: string[] = [];
 
-        if (scope === 'default') {
+        if (!publication && scope === 'default') {
             // A coleta SIMCC termina no grupo; somente o fluxo geral alimenta o Lattes.
             await reportProgress({
                 etapa: 'ENFILEIRANDO_PESQUISADORES', percentual: 92,
@@ -445,11 +451,11 @@ export async function scrapeGroupPage(
         return {
             arquivosJsonGerados: 1,
             tamanhoTotalBytes,
-            arquivoJson: `${dgpId}.json`,
+            arquivoJson: publication?.fileName ?? `${dgpId}.json`,
             membrosExtraidos: Array.isArray(data.membros) ? data.membros.length : 0,
             linhasExtraidas: Array.isArray(data.linhas) ? data.linhas.length : 0,
             instituicoesExtraidas: Array.isArray(data.instituicoes) ? data.instituicoes.length : 0,
-            pesquisadoresEnfileirados: pesquisadoresParaScrapear.length,
+            pesquisadoresEnfileirados: published?.pesquisadoresEnfileirados ?? pesquisadoresParaScrapear.length,
             dgpRecuperacoesEspelho: recoveryStats.tentativasRecuperacao,
             dgpRedirecionamentosLogin: recoveryStats.redirecionamentosLogin,
             dgpTempoRecuperacaoMs: recoveryStats.tempoRecuperacaoMs,
@@ -482,6 +488,9 @@ export async function runDgpScraper(dgpIds: string[] = [], scope: DataScope = 'd
         assertValidDgpIds(dgpIds);
         for (const id of dgpIds) {
             const existing = await prisma.filaExtracaoGrupo.findUnique({ where: { dgpId: id } });
+            if (existing && (existing.versaoColeta > 0n || existing.versaoColetaSimcc > 0n)) {
+                throw new Error('Recoletas versionadas devem ser executadas pela fila BullMQ DGP.');
+            }
             if (scope === 'simcc' && (!existing || !isSimccInstitution(existing.instituicao, regionalCimatecIds?.has(id)))) {
                 throw new Error(`O grupo ${id} nao possui uma instituicao SIMCC confirmada.`);
             }
@@ -493,7 +502,7 @@ export async function runDgpScraper(dgpIds: string[] = [], scope: DataScope = 'd
     } else {
         const sourceRows = await prisma.filaExtracaoGrupo.findMany({
             where: scope === 'simcc' ? {} : { status: FilaExtracaoStatus.PENDENTE },
-            select: { dgpId: true, nome: true, instituicao: true },
+            select: { dgpId: true, nome: true, instituicao: true, versaoColeta: true, versaoColetaSimcc: true },
         });
         const invalid = sourceRows.filter(group => !isValidDgpId(group.dgpId));
         if (invalid.length > 0) {
@@ -501,7 +510,11 @@ export async function runDgpScraper(dgpIds: string[] = [], scope: DataScope = 'd
                 ids: invalid.map(group => group.dgpId),
             });
         }
-        pendingGroups = selectDgpRowsForScope(sourceRows, scope, SCRAPER_SETTINGS.dgp.take, regionalCimatecIds)
+        const selected = selectDgpRowsForScope(sourceRows, scope, SCRAPER_SETTINGS.dgp.take, regionalCimatecIds);
+        if (selected.some(group => group.versaoColeta > 0n || group.versaoColetaSimcc > 0n)) {
+            throw new Error('Recoletas versionadas devem ser executadas pela fila BullMQ DGP.');
+        }
+        pendingGroups = selected
             .map(p => ({ dgpId: p.dgpId, nome: p.nome }));
     }
 

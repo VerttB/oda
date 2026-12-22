@@ -1,13 +1,11 @@
 import './env';
 import { inspectRaw } from './rawDiagnostics';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
+import { retainCollectionFiles } from './collectionRetention';
 import {
     createEtlDispatchQueue, createEtlGroupQueue, createEtlResearcherQueue, DataScope, etlGroupJobId, etlResearcherJobId, parseDataScope,
     validateEtlGroupJob, validateEtlResearcherJob,
 } from '@oda/queue';
-import { getEtlDataPaths } from '../commom/config';
-import { inspectEtlFile, resolveEtlFile } from '../commom/etlFile';
+import { listDescriptors } from './etlBatch';
 import { prisma } from './database';
 import { reconcileEtlQueues } from './etlDispatch';
 import { EtlFileDescriptor, EtlQueueRepository } from './etlRepository';
@@ -24,6 +22,7 @@ function printHelp() {
     console.log('pnpm queue:etl:status [grupos|pesquisadores] [id]');
     console.log('pnpm queue:etl:reconcile');
     console.log('pnpm -F @oda/etl queue:etl diagnostico [--scope default|simcc] (somente leitura)');
+    console.log('pnpm -F @oda/etl queue:etl limpar-versoes [--scope default|simcc] [--apply]');
     console.log('Sem IDs, enqueue le todos os JSONs ainda presentes em raw-data.');
     console.log('Todos os comandos aceitam --scope default|simcc; padrao: default.');
 }
@@ -38,25 +37,6 @@ function parseArgs(args: string[]) {
         else positional.push(arg);
     }
     return { scope, positional };
-}
-
-function listDescriptors(kind: EtlKind, ids: string[], scope: DataScope): EtlFileDescriptor[] {
-    const fileKind = kind === 'grupos' ? 'dgp' : 'lattes';
-    const paths = getEtlDataPaths(scope);
-    const rawDir = kind === 'grupos' ? paths.dgpDir : paths.lattesDir;
-    const files = ids.length
-        ? [...new Set(ids)].map(id => {
-            if (!/^\d{16}$/.test(id)) throw new Error(`ID ETL invalido: ${id}`);
-            return resolveEtlFile(fileKind, `${id}.json`, scope);
-        })
-        : fs.existsSync(rawDir)
-            ? fs.readdirSync(rawDir).filter(file => /^\d{16}\.json$/.test(file)).sort().map(file => path.join(rawDir, file))
-            : [];
-    return files.map(filePath => ({
-        id: path.basename(filePath, '.json'),
-        scope,
-        ...inspectEtlFile(filePath),
-    }));
 }
 
 async function availableGroups(
@@ -133,13 +113,18 @@ async function main() {
     const { scope: dataScope, positional } = parseArgs(rawArgs);
     const [firstArg, ...remaining] = positional;
     if (!command || process.argv.includes('--help') || process.argv.includes('-h')) { printHelp(); return; }
-    if (!['enqueue', 'worker', 'status', 'reconcile','diagnostico'].includes(command)) throw new Error('Comando de fila ETL desconhecido. Use --help.');
+    if (!['enqueue', 'worker', 'status', 'reconcile','diagnostico', 'limpar-versoes'].includes(command)) throw new Error('Comando de fila ETL desconhecido. Use --help.');
 
     const groupQueue = createEtlGroupQueue(dataScope);
     const researcherQueue = createEtlResearcherQueue();
     const dispatchQueue = createEtlDispatchQueue(dataScope);
     const repository = new EtlQueueRepository(prisma, dataScope);
     try {
+        if (command === 'limpar-versoes') {
+            if (positional.length > 1 || (firstArg && firstArg !== '--apply')) throw new Error('Use limpar-versoes [--apply].');
+            console.log(JSON.stringify(await retainCollectionFiles(dataScope, repository, groupQueue, researcherQueue, firstArg === '--apply'), null, 2));
+            return;
+        }
         if(command==='diagnostico') {
             console.log(JSON.stringify(await inspectRaw(dataScope,groupQueue,researcherQueue),null,2));
             return;
@@ -172,9 +157,9 @@ async function main() {
         }
         await reconcileEtlQueues(groupQueue, researcherQueue, repository);
         const groupFiles = enqueueScope === 'all' || enqueueScope === 'grupos'
-            ? listDescriptors('grupos', remaining, dataScope) : [];
+            ? await listDescriptors('grupos', remaining, dataScope, repository) : [];
         const researcherFiles = enqueueScope === 'all' || enqueueScope === 'pesquisadores'
-            ? listDescriptors('pesquisadores', remaining, dataScope) : [];
+            ? await listDescriptors('pesquisadores', remaining, dataScope, repository) : [];
         const groups = await availableGroups(groupFiles, groupQueue, repository);
         const researchers = await availableResearchers(researcherFiles, researcherQueue, repository);
         if (!groups.length && !researchers.length) {

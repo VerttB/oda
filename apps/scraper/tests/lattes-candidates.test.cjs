@@ -41,6 +41,7 @@ replace('../src/common/lattesSearchNavigation', {
 const { extractLattesId } = require('../src/common/lattesIdentity');
 replace('../src/parsers/lattesParser', { LattesParser: class {
     extractBasicInfo($) { return { lattes: extractLattesId($) }; }
+    extractAreasAtuacao() { return []; }
     extractProductionDetails() { return {}; }
     extractProjectDetails() { return {}; }
     extractEventDetails() { return {}; }
@@ -133,7 +134,10 @@ for (const [name, pages, expected] of [
     assert.equal(state.opened.length, pages.flat().length);
     assert.equal(state.closed, state.opened.length);
     assert.equal(state.saved.length, expected === 'SUCESSO' ? 1 : 0);
-    if (expected === 'SUCESSO') assert.equal(state.saved[0].lattesId, '0008785408235675');
+    if (expected === 'SUCESSO') {
+        assert.equal(state.saved[0].lattesId, '0008785408235675');
+        assert.deepEqual(state.saved[0].areasAtuacao, []);
+    }
     else assert.equal(state.items[0].tipoErro, pages[0][0] === 'invalido' ? 'DESCONHECIDO' : 'NAO_ENCONTRADO');
 });
 test('paginacao indisponivel permanece erro tecnico', async () => {

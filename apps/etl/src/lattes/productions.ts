@@ -25,10 +25,13 @@ export type ResearcherProductionInput = {
     qualis: Qualis | null;
     resumo: string | null;
     openAlex?: OpenAlexEvidence | null;
+    enriquecida?: boolean;
+    enriquecimentoExistenteId?: string;
 };
 
 type ExistingProductionMatch = {
     id: string;
+    tituloNormalizado: string;
     ano: number | null;
     doi: string | null;
     url: string | null;
@@ -36,6 +39,7 @@ type ExistingProductionMatch = {
     resumo: string | null;
     issn: string | null;
     qualis: Qualis | null;
+    enriquecida: boolean;
 };
 
 const tipoProducaoDbValue: Record<TipoProducao, string> = {
@@ -43,6 +47,69 @@ const tipoProducaoDbValue: Record<TipoProducao, string> = {
     [TipoProducao.LIVROCAPITULO]: 'livro_capitulo',
     [TipoProducao.OUTRA]: 'outra',
 };
+
+type TitleLookup = {
+    position: number;
+    item: ResearcherProductionInput;
+};
+
+type TitleMatches = {
+    titleKey: string;
+    candidates: ExistingProductionMatch[];
+};
+
+const productionFields = Prisma.sql`
+    p.id, lower(p.titulo) AS "tituloNormalizado", p.ano,
+    p.doi, p.url, p.veiculo, p.resumo, p.issn, p.qualis, p.enriquecida
+`;
+
+async function findByDois(tx: TransactionClient, items: ResearcherProductionInput[]) {
+    const dois = [...new Set(items.map(item => item.doi).filter(Boolean))];
+    if (!dois.length) return new Map<string, ExistingProductionMatch>();
+    const rows = await tx.$queryRaw<ExistingProductionMatch[]>(Prisma.sql`
+        SELECT ${productionFields} FROM public.producao p
+        WHERE p.doi IN (${Prisma.join(dois)})
+    `);
+    return new Map(rows.map(row => [row.doi, row]));
+}
+
+async function findByTitles(tx: TransactionClient, lookups: TitleLookup[]) {
+    const matches = new Map<number, TitleMatches>();
+    if (!lookups.length) return matches;
+
+    const input = lookups.map(({ position, item }) => ({
+        position, titulo: item.titulo, ano: item.ano,
+        tipo: tipoProducaoDbValue[item.tipo], doi: item.doi,
+    }));
+
+    // O índice (ano, lower(titulo)) é aplicável também quando o ano é nulo.
+    // LIMIT 2 por entrada preserva a detecção de ambiguidade sem carregar
+    // todos os registros com o mesmo título.
+    const titleCondition = Prisma.sql`
+        lower(p.titulo) = lower(entrada.titulo)
+        AND p.tipo = entrada.tipo::tipo_producao
+        AND (entrada.doi IS NULL OR p.doi IS NULL)
+    `;
+    const rows = await tx.$queryRaw<Array<ExistingProductionMatch & { position: number; titleKey: string }>>(Prisma.sql`
+        SELECT entrada.position, lower(entrada.titulo) AS "titleKey", candidato.*
+        FROM jsonb_to_recordset(${JSON.stringify(input)}::jsonb)
+            AS entrada(position int, titulo text, ano int, tipo text, doi text)
+        LEFT JOIN LATERAL (
+            SELECT ${productionFields} FROM public.producao p
+            WHERE p.ano = entrada.ano AND ${titleCondition}
+            UNION ALL
+            SELECT ${productionFields} FROM public.producao p
+            WHERE entrada.ano IS NULL AND p.ano IS NULL AND ${titleCondition}
+            LIMIT 2
+        ) candidato ON true
+    `);
+    for (const row of rows) {
+        const match = matches.get(row.position) ?? { titleKey: row.titleKey, candidates: [] };
+        if (row.id) match.candidates.push(row);
+        matches.set(row.position, match);
+    }
+    return matches;
+}
 
 export function chunkArray<T>(items: T[], size: number): T[][] {
     const chunks: T[][] = [];
@@ -122,37 +189,26 @@ export async function saveResearcherProductionsBatch(
           SELECT DISTINCT hashtextextended(value,0) k FROM unnest(${keys}::text[]) value ORDER BY k
         ) locks
     `;
-    for (const item of producoes) {
-        if (!item.titulo) continue;
+    const items = producoes.filter(item => item.titulo);
+    const byDoi = await findByDois(tx, items);
+    const unresolved = items.flatMap((item, position) =>
+        !item.doi || !byDoi.has(item.doi) ? [{ position, item }] : []);
+    const byTitle = await findByTitles(tx, unresolved);
+    const modifiedTitles = new Set<string>();
+    const productionIds = new Set<string>();
 
-        let producao = null;
-        if (item.doi) {
-            producao = await tx.producao.findUnique({
-                where: { doi: item.doi },
-            });
-        }
-
+    for (const [position, item] of items.entries()) {
+        let producao = byDoi.get(item.doi) ?? null;
+        let titleKey = producao?.tituloNormalizado;
         if (!producao) {
-            const anoCondition = item.ano === null
-                ? Prisma.sql`ano IS NULL`
-                : Prisma.sql`ano = ${item.ano}`;
-            const producoesEncontradas = await tx.$queryRaw<ExistingProductionMatch[]>(Prisma.sql`
-                SELECT
-                    id,
-                    ano,
-                    doi,
-                    url,
-                    veiculo,
-                    resumo,
-                    issn,
-                    qualis
-                FROM public.producao
-                WHERE lower(titulo) = lower(${item.titulo})
-                    AND ${anoCondition}
-                    AND tipo::text = ${tipoProducaoDbValue[item.tipo]}
-                    AND (${!item.doi} OR doi IS NULL)
-                LIMIT 2
-            `);
+            let match = byTitle.get(position)!;
+            // Uma obra criada ou atualizada anteriormente no mesmo lote pode
+            // alterar os candidatos de um título repetido. Releia só esse caso.
+            if (modifiedTitles.has(match.titleKey)) {
+                match = (await findByTitles(tx, [{ position, item }])).get(position)!;
+            }
+            titleKey = match.titleKey;
+            const producoesEncontradas = match.candidates;
 
             if (producoesEncontradas.length > 1 && !item.doi) {
                 throw new Error(
@@ -171,8 +227,18 @@ export async function saveResearcherProductionsBatch(
             }
         }
 
+        if (item.enriquecimentoExistenteId && (producao?.id !== item.enriquecimentoExistenteId || !producao.enriquecida)) {
+            throw new Error('A produção enriquecida mudou durante a carga; tente novamente.');
+        }
+
+        // Uma obra legada com resumo pode ter sido marcada mesmo sem DOI.
+        // Se um DOI aparecer posteriormente, a identidade precisa ser completada.
+        const novoDoi = Boolean(producao && !producao.doi && item.doi);
+        const jaEnriquecida = producao?.enriquecida === true && !novoDoi;
+        const novaProducao = !producao;
+        const enriquecida = Boolean(item.enriquecida && item.doi && item.openAlex);
         if (!producao) {
-            producao = await tx.producao.create({
+            const saved = await tx.producao.create({
                 data: {
                     titulo: item.titulo,
                     ano: item.ano,
@@ -183,40 +249,51 @@ export async function saveResearcherProductionsBatch(
                     issn: item.issn,
                     qualis: item.qualis,
                     resumo: item.resumo,
+                    enriquecida,
                 },
             });
-        } else {
+            producao = { ...saved, tituloNormalizado: titleKey };
+            modifiedTitles.add(titleKey);
+        } else if (!jaEnriquecida) {
             const deveAtualizarAno = isValidPublicationYear(item.ano)
                 && (item.anoFonte === 'OPENALEX' || !isValidPublicationYear(producao.ano));
-
-            producao = await tx.producao.update({
-                where: { id: producao.id },
-                data: {
-                    ano: deveAtualizarAno ? item.ano : producao.ano,
-                    doi: item.doi || producao.doi,
-                    veiculo: item.veiculo || producao.veiculo,
-                    url: item.url || producao.url,
-                    resumo: item.resumo || producao.resumo,
-                    issn: item.issn || producao.issn,
-                    qualis: item.qualis || producao.qualis,
-                },
-            });
+            const changes = {
+                ano: deveAtualizarAno ? item.ano : producao.ano,
+                doi: item.doi || producao.doi,
+                veiculo: item.veiculo || producao.veiculo,
+                url: item.url || producao.url,
+                resumo: item.resumo || producao.resumo,
+                issn: item.issn || producao.issn,
+                qualis: item.qualis || producao.qualis,
+                enriquecida,
+            };
+            if (Object.entries(changes).some(([field, value]) => producao[field] !== value)) {
+                const saved = await tx.producao.update({ where: { id: producao.id }, data: changes });
+                modifiedTitles.add(producao.tituloNormalizado);
+                producao = { ...saved, tituloNormalizado: producao.tituloNormalizado };
+            }
         }
 
-        // Uma produção pode ser compartilhada; garantir o vínculo deste pesquisador.
-        await tx.producaoPesquisador.upsert({
-            where: {
-                producaoId_pesquisadorId: {
-                    producaoId: producao.id,
-                    pesquisadorId,
-                },
-            },
-            update: {},
-            create: {
-                producaoId: producao.id,
-                pesquisadorId,
-            },
+        if (producao.doi) byDoi.set(producao.doi, producao);
+
+        productionIds.add(producao.id);
+        if (!jaEnriquecida && item.doi && item.openAlex) {
+            await saveClassification(tx, producao.id, item.doi, item.openAlex, !novaProducao);
+            // O trigger invalida o enriquecimento anterior ao alterar o DOI.
+            // Após confirmar todas as fontes nesta transação, publica a nova marcação.
+            if (novoDoi && enriquecida && !producao.enriquecida) {
+                await tx.producao.update({ where: { id: producao.id }, data: { enriquecida: true } });
+                producao.enriquecida = true;
+            }
+        }
+    }
+
+    // A chave composta garante idempotência e preserva a ordem de autoria existente.
+    // A carga dos vínculos continua na mesma transação das produções.
+    if (productionIds.size) {
+        await tx.producaoPesquisador.createMany({
+            data: [...productionIds].map(producaoId => ({ producaoId, pesquisadorId })),
+            skipDuplicates: true,
         });
-        if (item.doi && item.openAlex) await saveClassification(tx, producao.id, item.doi, item.openAlex);
     }
 }

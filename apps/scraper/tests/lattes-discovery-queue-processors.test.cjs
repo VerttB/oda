@@ -14,7 +14,7 @@ class TestLattesError extends Error {
     constructor(message, tipoErro) { super(message); this.tipoErro = tipoErro; }
 }
 replace('../src/queue/lattes/lattesRepository', { LattesQueueRepository: class {
-    async begin() { lattesState.begun++; return lattesState.cached; }
+    async begin() { lattesState.begun++; return lattesState.cached ? { cached: lattesState.cached, fence: null } : { cached: null, fence: { pipelineId: 'teste', itemId: 'teste', generation: 1n } }; }
     async settle(...args) {
         if (lattesState.dbFailure) throw new Error('Banco indisponivel');
         lattesState.settlements.push(args);
@@ -23,13 +23,15 @@ replace('../src/queue/lattes/lattesRepository', { LattesQueueRepository: class {
 replace('../src/common/database', { prisma: {} });
 replace('../src/scrapers/lattesScraper', {
     LattesCollectionError: TestLattesError,
-    collectLattesResearcher: async (_target, reportProgress) => {
+    collectLattesResearcher: async (_target, reportProgress, _signal, publication) => {
         lattesState.collections++;
+        if (lattesState.gate) await lattesState.gate;
         if (lattesState.failure) throw lattesState.failure;
         await reportProgress({ etapa: 'SALVANDO_JSON', percentual: 85, paginaAtual: 1, paginasTotal: 1 });
-        return { lattesId: '1234567890123456', arquivoJson: '1234567890123456.json', tamanhoTotalBytes: 10, producoesExtraidas: 2, imagemBaixada: true };
+        return { lattesId: '1234567890123456', arquivoJson: publication.fileName, tamanhoTotalBytes: 10, producoesExtraidas: 2, imagemBaixada: true };
     },
 });
+
 const lattesProcessor = require('../src/queue/lattes/lattesProcessor').default;
 
 let discoveryState;
@@ -71,6 +73,18 @@ function discoveryJob() {
 beforeEach(() => {
     lattesState = { begun: 0, collections: 0, progress: [], settlements: [] };
     discoveryState = { begun: 0, collections: 0, progress: [] };
+});
+
+test('Lattes não confirma resultado quando perde lock durante a coleta', async () => {
+    let release;
+    lattesState.gate = new Promise(resolve => { release = resolve; });
+    const controller = new AbortController();
+    const running = lattesProcessor(lattesJob(), undefined, controller.signal);
+    while (!lattesState.collections) await new Promise(resolve => setImmediate(resolve));
+    controller.abort('lock perdido');
+    release();
+    await assert.rejects(running, /Lock do job perdido/);
+    assert.equal(lattesState.settlements.length, 0);
 });
 
 test('Lattes confirma SQL antes da conclusao e reaproveita resultado persistido', async () => {

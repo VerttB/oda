@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@oda/database';
 import { keywordSearchKey } from '@oda/shared-types';
-import { CLASSIFICATION_VERSION, normalizeDoi, OpenAlexClassification } from './openAlexClassification';
+import { CLASSIFICATION_VERSION, classificationInputHash, normalizeDoi, OpenAlexClassification } from './openAlexClassification';
 
 export type OpenAlexEvidence = {
     abstract: string; publicationYear: number | null; issn: string;
@@ -27,15 +27,19 @@ export function classificationLockKeys(doi: string, evidence: OpenAlexEvidence):
     return [`class-doi:${normalizeDoi(doi)}`, ...evidence.classification.keywords.map(word => `class-keyword:${word.id}`)];
 }
 
-export async function saveClassification(tx: Prisma.TransactionClient, producaoId: string, doi: string, evidence: OpenAlexEvidence) {
+export async function saveClassification(tx: Prisma.TransactionClient, producaoId: string, doi: string, evidence: OpenAlexEvidence, reuseExisting = false) {
     const keys = classificationLockKeys(doi, evidence);
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(k)::text FROM (
         SELECT DISTINCT hashtextextended(value,0) k FROM unnest(${keys}::text[]) value ORDER BY k
     ) locks`;
-    const hashEntrada = hash(normalizeDoi(doi));
+    const hashEntrada = classificationInputHash(doi);
     const hashResposta = classificationResponseHash(evidence);
+    const identity = { producaoId, hashEntrada, hashResposta, versaoMetodo: CLASSIFICATION_VERSION };
+    if (reuseExisting && await tx.execucaoEnriquecimentoProducao.findUnique({
+        where: { producaoId_hashEntrada_hashResposta_versaoMetodo: identity }, select: { id: true },
+    })) return;
     const execucao = await tx.execucaoEnriquecimentoProducao.upsert({
-        where: { producaoId_hashEntrada_hashResposta_versaoMetodo: { producaoId, hashEntrada, hashResposta, versaoMetodo: CLASSIFICATION_VERSION } },
+        where: { producaoId_hashEntrada_hashResposta_versaoMetodo: identity },
         create: { producaoId, hashEntrada, hashResposta, versaoMetodo: CLASSIFICATION_VERSION,
             obraExternalId: evidence.classification.obraId, consultadaEm: new Date(evidence.consultadaEm),
             evidencia: evidence as unknown as Prisma.InputJsonValue },

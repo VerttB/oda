@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { hostname } from 'node:os';
-import { createDgpScraperQueue, createQueueConnection, DGP_QUEUE_SETTINGS, Worker } from '@oda/queue';
+import { cancelJobsOnLockLoss, createDgpScraperQueue, createQueueConnection, DGP_QUEUE_SETTINGS, observeWorkerLocks, Worker } from '@oda/queue';
 import { DgpQueueRepository } from './dgpRepository';
 import { reconcileDgpQueue } from './dgpDispatch';
 
@@ -13,6 +13,8 @@ export async function runDgpWorker(queue: ReturnType<typeof createDgpScraperQueu
         connection: createQueueConnection('worker'), concurrency: DGP_QUEUE_SETTINGS.concurrency,
         name: workerName, maxStalledCount: 1, maxStartedAttempts: 8, autorun: false,
     });
+    observeWorkerLocks(worker, 'DGP Worker');
+    cancelJobsOnLockLoss(worker);
     let reconciliation: Promise<void> | undefined;
     let stopping = false;
     const sync = () => {

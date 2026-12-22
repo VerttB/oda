@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 export type OpenAlexTerm = { id: string; nome: string; score: number | null };
 export type OpenAlexClassification = {
     obraId: string;
@@ -8,6 +10,10 @@ export const CLASSIFICATION_VERSION = 'openalex-obra-v1';
 
 export function normalizeDoi(doi: string): string {
     return doi.trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '').replace(/^doi:\s*/i, '').toLowerCase();
+}
+
+export function classificationInputHash(doi: string): string {
+    return createHash('sha256').update(normalizeDoi(doi)).digest('hex');
 }
 
 function externalId(value: unknown, kind: 'works' | 'topics' | 'keywords'): string {

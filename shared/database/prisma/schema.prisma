@@ -311,6 +311,7 @@ model Producao {
   atualizadoEm  DateTime               @updatedAt @map("atualizado_em")
   issn          String?
   qualis        Qualis?
+  enriquecida   Boolean                @default(false)
   // Gerada pelo PostgreSQL a partir de título e resumo; mantida por migration SQL.
   buscaTextual  Unsupported("tsvector")? @map("busca_textual")
   palavrasChave ProducaoPalavraChave[]
@@ -547,6 +548,17 @@ model PipelineItemExecucao {
   @@map("pipeline_item_execucao")
 }
 
+// Geração nunca é reiniciada pela retenção dos logs; identifica o dono por entidade.
+model PipelineFence {
+  chave String @id
+  geracao BigInt @default(1)
+  versaoFonte BigInt @default(0) @map("versao_fonte")
+  pipelineLogId String @map("pipeline_log_id")
+  pipelineItemId String @map("pipeline_item_id")
+  atualizadoEm DateTime @default(now()) @map("atualizado_em") @db.Timestamptz(6)
+  @@map("pipeline_fence")
+}
+
 model PipelineMetricaDiaria {
   dia DateTime @db.Date
   processamento String
@@ -606,6 +618,8 @@ model FilaExtracaoGrupo {
   instituicao             String
   status                  FilaExtracaoStatus @default(PENDENTE)
   tentativas              Int                @default(0)
+  versaoColeta            BigInt             @default(0) @map("versao_coleta")
+  versaoColetaSimcc       BigInt             @default(0) @map("versao_coleta_simcc")
   similares               Int                @default(1)
   criadoEm                DateTime           @default(now()) @map("criado_em")
   ultimaAtualizacao       DateTime           @default(now()) @updatedAt @map("ultima_atualizacao")
@@ -625,6 +639,7 @@ model FilaExtracaoPesquisador {
   nome                    String
   status                  FilaExtracaoStatus @default(PENDENTE)
   tentativas              Int                @default(0)
+  versaoColeta            BigInt             @default(0) @map("versao_coleta")
   criadoEm                DateTime           @default(now()) @map("criado_em")
   ultimaAtualizacao       DateTime           @default(now()) @updatedAt @map("ultima_atualizacao")
   processamentoIniciadoEm DateTime?          @map("processamento_iniciado_em")

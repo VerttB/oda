@@ -1,15 +1,18 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { imageKeyFromStaticPath } from '@oda/storage';
+import { imageKeyFromStaticPath, isImageKey } from '@oda/storage';
 import { DATA_DIR } from '../commom/config';
 
 export function researcherImageReference(data: { imageUrl?: unknown }, lattesId: string): string | undefined {
   if (typeof data.imageUrl === 'string' && data.imageUrl) {
     const key = `pesquisadores/${lattesId}`;
-    if (imageKeyFromStaticPath(data.imageUrl) === key) return data.imageUrl;
+    const staticKey = imageKeyFromStaticPath(data.imageUrl);
+    if (staticKey === key || (staticKey?.startsWith(`${key}/`) && isImageKey(staticKey))) return data.imageUrl;
     if (data.imageUrl.startsWith('s3://')) {
       const url = new URL(data.imageUrl);
-      if (url.hostname && !url.username && !url.password && url.pathname === `/${key}` && !url.search && !url.hash) return data.imageUrl;
+      const objectKey = url.pathname.slice(1);
+      if (url.hostname && !url.username && !url.password && (objectKey === key || objectKey.startsWith(`${key}/`))
+          && isImageKey(objectKey) && !url.search && !url.hash) return data.imageUrl;
     }
     throw new Error('Referencia de foto incompativel com o ID Lattes do pesquisador.');
   }

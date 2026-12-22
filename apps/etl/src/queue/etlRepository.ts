@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { beginPipelineItem, startSimccConsistency, finishSimccConsistency, finishPendingSimccConsistency } from '@oda/database';
+import { assertPipelineFence, claimPipelineFence, StaleCollectionVersionError, startSimccConsistency, finishSimccConsistency, finishPendingSimccConsistency, type PipelineFence } from '@oda/database';
 import {
     ModuloSistema, ModoExecucao, PipelineEtapa, Prisma, PrismaClient,
     StatusItemLog, StatusSessao, TipoEntidadeLog, TipoErroColeta,
 } from '@oda/database';
 import {
     DataScope, EtlGroupJob, EtlGroupResult, EtlResearcherJob, EtlResearcherResult,
-    QUEUE_NAMES, normalizeDataScope, validateEtlGroupJob, validateEtlResearcherJob,
+    QUEUE_NAMES, normalizeDataScope, parseCollectionFileName, UnrecoverableError, validateEtlGroupJob, validateEtlResearcherJob,
 } from '@oda/queue';
 
 export type EtlFileDescriptor = {
@@ -63,15 +63,49 @@ function isGroupJob(job: EtlJob): job is EtlGroupJob {
     return 'dgpId' in job;
 }
 
+function fenceKey(data: EtlJob): string {
+    return isGroupJob(data)
+        ? `etl:grupo:${data.dgpId}`
+        : `etl:pesquisador:${data.lattesId}`;
+}
+
 function sameJob(left: EtlJob, right: EtlJob) {
-    if (left.pipelineItemId !== right.pipelineItemId) return false;
-    if (isGroupJob(left) && isGroupJob(right)) return left.dgpId === right.dgpId;
+    if (left.pipelineItemId !== right.pipelineItemId || left.arquivoJson !== right.arquivoJson
+        || left.hashArquivo !== right.hashArquivo || left.tamanhoBytes !== right.tamanhoBytes) return false;
+    if (isGroupJob(left) && isGroupJob(right)) return left.dgpId === right.dgpId && normalizeDataScope(left.scope) === normalizeDataScope(right.scope);
     if (!isGroupJob(left) && !isGroupJob(right)) return left.lattesId === right.lattesId;
     return false;
 }
 
 export class EtlQueueRepository {
     constructor(private readonly prisma: PrismaClient, readonly scope: DataScope = 'default') {}
+
+    async publishedVersions(kind: 'dgp' | 'lattes', ids: string[], assertActive: () => void = () => {}): Promise<Map<string, bigint | null>> {
+        const versions = new Map<string, bigint | null>();
+        for (let offset = 0; offset < ids.length; offset += 500) {
+            assertActive();
+            const slice = ids.slice(offset, offset + 500);
+            if (kind === 'dgp') {
+                const rows = await this.prisma.filaExtracaoGrupo.findMany({ where: { dgpId: { in: slice } },
+                    select: { dgpId: true, versaoColeta: true, versaoColetaSimcc: true } });
+                for (const row of rows) versions.set(row.dgpId, this.scope === 'simcc' ? row.versaoColetaSimcc : row.versaoColeta);
+                assertActive();
+                // Os ETLs geral e SIMCC compartilham o mesmo registro de grupo.
+                const fences = await this.prisma.pipelineFence.findMany({ where: { chave: { in: slice.map(id => `etl:grupo:${id}`) } },
+                    select: { chave: true, versaoFonte: true } });
+                for (const fence of fences) {
+                    const id = fence.chave.slice('etl:grupo:'.length);
+                    if (fence.versaoFonte > (versions.get(id) ?? 0n)) versions.set(id, null);
+                }
+            } else {
+                const rows = await this.prisma.filaExtracaoPesquisador.findMany({ where: { lattesId: { in: slice } },
+                    select: { lattesId: true, versaoColeta: true } });
+                for (const row of rows) versions.set(row.lattesId, row.versaoColeta);
+            }
+        }
+        assertActive();
+        return versions;
+    }
     async finalizeReports() {
         if (this.scope === 'simcc') await finishPendingSimccConsistency(this.prisma);
     }
@@ -252,21 +286,47 @@ export class EtlQueueRepository {
         });
     }
 
-    async begin(data: EtlJob): Promise<EtlResult | null> {
+    async begin(data: EtlJob, assertActive: () => void = () => {}): Promise<{ cached: EtlResult; fence: null } | { cached: null; fence: PipelineFence }> {
         return this.locked(data.pipelineLogId, async (tx, meta) => {
+            assertActive();
             const jobs: EtlJob[] = [...meta.groupJobs, ...meta.researcherJobs];
             const belongs = jobs.some(job => sameJob(job, data));
             if (!belongs) throw new Error('Job ETL nao consta no lote informado.');
             const item = await tx.pipelineLogItem.findUnique({ where: { id: data.pipelineItemId } });
-            if (item?.status === StatusItemLog.SUCESSO) return meta.resultados[data.pipelineItemId];
+            if (item?.status === StatusItemLog.SUCESSO) {
+                const cached = meta.resultados[data.pipelineItemId];
+                if (!cached) throw new Error('Item ETL concluído sem resultado persistido.');
+                return { cached, fence: null };
+            }
             if (item) throw new Error('Job ETL ja possui resultado definitivo. Publique uma nova execucao.');
-            await beginPipelineItem(tx, data.pipelineLogId, data.pipelineItemId);
-            return null;
+            const version = parseCollectionFileName(data.arquivoJson)?.version ?? 0n;
+            if (version > 0n) {
+                const published = isGroupJob(data)
+                    ? await tx.filaExtracaoGrupo.findUnique({ where: { dgpId: data.dgpId }, select: { versaoColeta: true, versaoColetaSimcc: true } })
+                    : await tx.filaExtracaoPesquisador.findUnique({ where: { lattesId: data.lattesId }, select: { versaoColeta: true } });
+                const confirmed = published && ('versaoColetaSimcc' in published && isGroupJob(data) && normalizeDataScope(data.scope) === 'simcc'
+                    ? published.versaoColetaSimcc : published.versaoColeta);
+                if (confirmed === null || confirmed !== version) throw new UnrecoverableError('A versão do JSON não é mais a coleta confirmada.');
+            }
+            let fence: PipelineFence;
+            try {
+                fence = await claimPipelineFence(tx, fenceKey(data), data.pipelineLogId, data.pipelineItemId, version);
+            } catch (error) {
+                if (error instanceof StaleCollectionVersionError) throw new UnrecoverableError(error.message);
+                throw error;
+            }
+            assertActive();
+            return { cached: null, fence };
         });
     }
 
-    async settle(data: EtlJob, result: EtlResult | null, error?: string, attempts = 0) {
+    async settle(data: EtlJob, result: EtlResult | null, error?: string, attempts = 0, fence?: PipelineFence) {
+        if (result && !fence) throw new Error('Resultado ETL exige controle de posse.');
+        if (fence && (fence.key !== fenceKey(data) || fence.pipelineId !== data.pipelineLogId || fence.itemId !== data.pipelineItemId)) {
+            throw new Error('Posse não corresponde ao job ETL.');
+        }
         await this.locked(data.pipelineLogId, async (tx, meta) => {
+            if (fence) await assertPipelineFence(tx, fence);
             if (await tx.pipelineLogItem.findUnique({ where: { id: data.pipelineItemId } })) return;
             const group = isGroupJob(data);
             const entityId = group ? data.dgpId : data.lattesId;

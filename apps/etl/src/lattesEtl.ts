@@ -1,12 +1,11 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { prismaConfig, PrismaClient, SharedPipelineLogger, ModuloSistema, ModoExecucao, StatusSessao, StatusItemLog, TipoErroColeta, TipoEntidadeLog, PipelineEtapa, TipoPesquisador } from '@oda/database';
-import { stripHtml } from './commom/normalize';
+import { assertPipelineFence, type PipelineFence, prismaConfig, PrismaClient, SharedPipelineLogger, ModuloSistema, ModoExecucao, StatusSessao, StatusItemLog, TipoErroColeta, TipoEntidadeLog, PipelineEtapa, TipoPesquisador } from '@oda/database';
 import { getOrCreateAreaConhecimentoHierarchy } from './commom/database';
-import { EtlInputError, inspectEtlFile, moveEtlFileToProcessed } from './commom/etlFile';
+import { assertLegacyCollection, EtlInputError, inspectEtlFile, moveEtlFileWithFence } from './commom/etlFile';
 import { getOpenAlexData, isValidPublicationYear, linkProductionDoi, linkProductionOpenAlex, linkProductionQualis, parsePublicationYear } from './lattes/enrichment';
 import { buildResearcherProductions, chunkArray, saveResearcherProductionsBatch } from './lattes/productions';
-import { createOpenAlexLookup } from './lattes/openAlexLookup';
+import { enrichResearcherProductions } from './lattes/productionEnrichment';
 import { researcherImageReference } from './lattes/images';
 
 export { getOpenAlexData, isValidPublicationYear, linkProductionDoi, linkProductionOpenAlex, linkProductionQualis };
@@ -34,7 +33,7 @@ function normalizeLattesId(value: unknown): string | null {
 /**
  * Lógica de persistência para Currículos Lattes
  */
-export async function saveLattesToDb(data: any, reportProgress: ResearcherEtlProgressReporter = async () => {}) {
+export async function saveLattesToDb(data: any, reportProgress: ResearcherEtlProgressReporter = async () => {}, assertActive: () => void = () => {}, signal?: AbortSignal, fence?: PipelineFence) {
     const lattesId = normalizeLattesId(data.lattes) ?? normalizeLattesId(data.lattesId);
     if (!lattesId) {
         throw new Error(`Currículo Lattes de "${data.nome || 'N/A'}" sem lattesId identificável.`);
@@ -47,60 +46,24 @@ export async function saveLattesToDb(data: any, reportProgress: ResearcherEtlPro
     if (typeof data.orcidId === 'string' && data.orcidId.trim() !== '') {
         data.orcidId = data.orcidId.trim().split("/").pop()
         console.log(`[ETL] ORCID identificado para ${data.nome}: ${data.orcidId}`)
-        openAlexData = await getOpenAlexData(data.orcidId);
+        openAlexData = await getOpenAlexData(data.orcidId, signal);
+        assertActive();
         console.log("OpenAlex Para", data.nome, openAlexData)
     }
-    const artigosEnriquecidos = [] as any;
-    const lookupOpenAlex = createOpenAlexLookup(prisma);
-    if (data.artigos && Array.isArray(data.artigos)) {
-        for (const [index, artigo] of data.artigos.entries()) {
-            let resumo = null, veiculo = null, url = null, issnDoi = null, issnOpenAlex = null;
-            let anoOpenAlex: number | null = null;
-            let openAlex = null;
-            const anoLattes = parsePublicationYear(artigo.ano);
-            if (artigo.doi) {
-                const artigosExtra = await linkProductionDoi(artigo.doi);
-                
-                if (artigosExtra) {
-                    resumo = artigosExtra.abstract ? stripHtml(artigosExtra.abstract) : null;
-                    veiculo = artigosExtra.publisher
-                    url = artigosExtra.licenseUrl
-                    issnDoi = artigosExtra.issn || null
-                }
-
-                {
-                    const openAlexExtra = await lookupOpenAlex(artigo.doi);
-                    openAlex = openAlexExtra ?? null;
-                    resumo = resumo || (openAlexExtra?.abstract ? stripHtml(openAlexExtra.abstract) : null);
-                    issnOpenAlex = openAlexExtra?.issn || null;
-                    anoOpenAlex = openAlexExtra?.publicationYear || null;
-                }
-            }
-            const anoFinal = isValidPublicationYear(anoOpenAlex) ? anoOpenAlex : anoLattes;
-            artigosEnriquecidos.push({
-                ...artigo,
-                ano: anoFinal,
-                anoFonte: isValidPublicationYear(anoOpenAlex) ? 'OPENALEX' : 'LATTES',
-                issn: artigo.issn || artigo.ISSN || issnDoi || issnOpenAlex,
-                resumo,
-                veiculo,
-                url, openAlex,
-            });
-            await reportProgress({
-                etapa: 'ENRIQUECENDO_PRODUCOES', percentual: 20 + Math.round(((index + 1) / Math.max(data.artigos.length, 1)) * 35),
-                itensProcessados: index + 1, itensTotal: data.artigos.length, loteAtual: null, lotesTotal: null,
-            });
-        }
-    }
-    const livrosCapitulos = [];
-    for (const livro of data.livrosCapitulos || []) {
-        livrosCapitulos.push({ ...livro, openAlex: livro.doi ? await lookupOpenAlex(livro.doi) : null });
-    }
-    const producoes = await buildResearcherProductions(artigosEnriquecidos, livrosCapitulos);
+    const collected = await buildResearcherProductions(
+        Array.isArray(data.artigos) ? data.artigos : [],
+        Array.isArray(data.livrosCapitulos) ? data.livrosCapitulos : [],
+    );
+    const producoes = await enrichResearcherProductions(prisma, collected, (processed, total) => reportProgress({
+        etapa: 'ENRIQUECENDO_PRODUCOES', percentual: 20 + Math.round((processed / total) * 35),
+        itensProcessados: processed, itensTotal: total, loteAtual: null, lotesTotal: null,
+    }), assertActive, signal);
 
     try {
         await reportProgress({ etapa: 'SALVANDO_PESQUISADOR', percentual: 60, itensProcessados: null, itensTotal: null, loteAtual: null, lotesTotal: null });
         const pesquisadorId = await prisma.$transaction(async (tx) => {
+            assertActive();
+            if (fence) await assertPipelineFence(tx, fence);
             let pesquisador = await tx.pesquisador.findFirst({
                 where: {
                     OR: [
@@ -137,6 +100,7 @@ export async function saveLattesToDb(data: any, reportProgress: ResearcherEtlPro
                 ? [...new Set<string>(data.areasAtuacao.filter((area: unknown): area is string => typeof area === 'string').map((area: string) => area.trim()).filter((area: string) => area.length > 0))]
                 : [];
             for (const areaPath of areasAtuacao) {
+                assertActive();
                 const area = await getOrCreateAreaConhecimentoHierarchy(tx, areaPath);
                 if (!area) continue;
                 await tx.pesquisadoresAreaConhecimento.upsert({
@@ -146,6 +110,7 @@ export async function saveLattesToDb(data: any, reportProgress: ResearcherEtlPro
                 });
             }
 
+            assertActive();
             return pesquisador.id;
         }, { maxWait: 15000, timeout: 30000 });
 
@@ -157,8 +122,11 @@ export async function saveLattesToDb(data: any, reportProgress: ResearcherEtlPro
             });
         }
         for (const [index, lote] of producoesLotes.entries()) {
+            assertActive();
             await prisma.$transaction(async (tx) => {
+                if (fence) await assertPipelineFence(tx, fence);
                 await saveResearcherProductionsBatch(tx, pesquisadorId, lote);
+                assertActive();
             }, { maxWait: 15000, timeout: 60000 });
             await reportProgress({
                 etapa: 'SALVANDO_PRODUCOES', percentual: 65 + Math.round(((index + 1) / Math.max(producoesLotes.length, 1)) * 25),
@@ -190,6 +158,9 @@ export async function processResearcherEtlFile(
     jsonPath: string,
     expectedLattesId?: string,
     reportProgress: ResearcherEtlProgressReporter = async () => {},
+    assertActive: () => void = () => {},
+    signal?: AbortSignal,
+    fence?: PipelineFence,
 ): Promise<ResearcherEtlResult> {
     await reportProgress({ etapa: 'LENDO_JSON', percentual: 5, itensProcessados: null, itensTotal: null, loteAtual: null, lotesTotal: null });
     if (!fs.existsSync(jsonPath)) throw new Error(`Arquivo Lattes nao encontrado: ${jsonPath}`);
@@ -211,11 +182,13 @@ export async function processResearcherEtlFile(
     if (expectedLattesId && lattesId !== expectedLattesId) {
         throw new EtlInputError(`O JSON pertence ao pesquisador ${lattesId}, mas o job esperava ${expectedLattesId}.`);
     }
+    if (!fence) await assertLegacyCollection(prisma, 'lattes', lattesId, fileInfo.arquivoJson);
     lattesData.lattesId = lattesId;
 
-    const saved = await saveLattesToDb(lattesData, reportProgress);
+    const saved = await saveLattesToDb(lattesData, reportProgress, assertActive, signal, fence);
     await reportProgress({ etapa: 'MOVENDO_ARQUIVO', percentual: 95, itensProcessados: null, itensTotal: null, loteAtual: null, lotesTotal: null });
-    const arquivoMovido = moveEtlFileToProcessed(jsonPath, 'lattes','default',fileInfo.hashArquivo);
+    assertActive();
+    const arquivoMovido = await moveEtlFileWithFence(prisma, jsonPath, 'lattes', 'default', fileInfo.hashArquivo, assertActive, fence);
     const result = {
         lattesId,
         arquivoJson: fileInfo.arquivoJson,

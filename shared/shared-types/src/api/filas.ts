@@ -279,7 +279,7 @@ export const EnfileirarEtlResponseSchema = z.object({
 });
 
 export const EtlDispatchJobProgressSchema = z.object({
-  etapa: z.enum(['INICIANDO', 'LENDO_ARQUIVOS', 'CRIANDO_LOTE', 'PUBLICANDO', 'CONCLUIDO']),
+  etapa: z.enum(['INICIANDO', 'LENDO_ARQUIVOS', 'CRIANDO_LOTE', 'PUBLICANDO', 'LIMPANDO_VERSOES', 'CONCLUIDO']),
   percentual: z.number().int().min(0).max(100),
   progressoEm: z.iso.datetime(),
 });
@@ -289,6 +289,11 @@ export const EtlDispatchJobResponseSchema = z.object({
   jobId: z.string(),
   requestId: z.string().uuid(),
   tipo: z.enum(['TODOS', 'GRUPOS', 'PESQUISADORES']),
+  operacao: z.literal('LIMPEZA_VERSOES').optional(),
+  resultadoRetencao: z.object({
+    scope: z.enum(['default', 'simcc']), apply: z.boolean(), arquivos: z.number().int().nonnegative(),
+    bytes: z.number().int().nonnegative(), removidos: z.number().int().nonnegative(),
+  }).optional(),
   ids: z.array(CnpqIdSchema),
   escopo: z.enum(['default', 'simcc']),
   pipelineLogId: z.string().uuid().nullable(),

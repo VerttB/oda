@@ -2,7 +2,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { hostname } from 'node:os';
 import {
-    createLattesScraperQueue, createQueueConnection, LATTES_QUEUE_SETTINGS, QUEUE_NAMES, Worker,
+    cancelJobsOnLockLoss, createLattesScraperQueue, createQueueConnection, LATTES_QUEUE_SETTINGS, observeWorkerLocks, QUEUE_NAMES, Worker,
 } from '@oda/queue';
 import { reconcileLattesQueue } from './lattesDispatch';
 import { LattesQueueRepository } from './lattesRepository';
@@ -44,6 +44,8 @@ export async function runLattesWorker(queue: ReturnType<typeof createLattesScrap
                 autorun: false,
             });
             activeWorker = worker;
+            observeWorkerLocks(worker, 'Lattes Worker');
+            cancelJobsOnLockLoss(worker);
             let processed = 0;
             const recycleAfterJob = () => {
                 processed++;

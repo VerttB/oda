@@ -1,11 +1,11 @@
-import { beginPipelineItem } from '@oda/database';
+import { assertPipelineFence, claimPipelineFence, type PipelineFence } from '@oda/database';
 import { randomUUID } from 'node:crypto';
 import {
     FilaExtracaoStatus, ModuloSistema, ModoExecucao, PipelineEtapa, Prisma,
     PrismaClient, StatusItemLog, StatusSessao, TipoEntidadeLog, TipoErroColeta,
 } from '@oda/database';
 import {
-    QUEUE_NAMES, ScrapeLattesResearcherJob, ScrapeLattesResearcherResult,
+    QUEUE_NAMES, collectionFileName, ScrapeLattesResearcherJob, ScrapeLattesResearcherResult,
     validateScrapeLattesResearcherJob,
 } from '@oda/queue';
 
@@ -151,15 +151,21 @@ export class LattesQueueRepository {
         });
     }
 
-    async begin(data: ScrapeLattesResearcherJob): Promise<ScrapeLattesResearcherResult | null> {
+    async begin(data: ScrapeLattesResearcherJob, assertActive: () => void = () => {}): Promise<{ cached: ScrapeLattesResearcherResult; fence: null } | { cached: null; fence: PipelineFence }> {
         return this.locked(data.pipelineLogId, async (tx, meta) => {
+            assertActive();
             if (!meta.jobs.some(job => job.pipelineItemId === data.pipelineItemId && job.lattesId === data.lattesId)) {
                 throw new Error('Job nao consta no lote Lattes informado.');
             }
             const item = await tx.pipelineLogItem.findUnique({ where: { id: data.pipelineItemId } });
-            if (item?.status === StatusItemLog.SUCESSO) return meta.resultados[data.pipelineItemId];
+            if (item?.status === StatusItemLog.SUCESSO) {
+                const cached = meta.resultados[data.pipelineItemId];
+                if (!cached) throw new Error('Item Lattes concluído sem resultado persistido.');
+                return { cached, fence: null };
+            }
             if (item) throw new Error('Job ja possui resultado definitivo. Publique uma nova execucao.');
-            await beginPipelineItem(tx, data.pipelineLogId, data.pipelineItemId);
+            const fence = await claimPipelineFence(tx, `scraper:lattes:${data.lattesId}`, data.pipelineLogId, data.pipelineItemId);
+            assertActive();
             const row = await tx.filaExtracaoPesquisador.findUniqueOrThrow({ where: { lattesId: data.lattesId } });
             await tx.filaExtracaoPesquisador.update({
                 where: { lattesId: data.lattesId },
@@ -171,8 +177,18 @@ export class LattesQueueRepository {
                     ultimoErroEm: null,
                 },
             });
-            return null;
+            return { cached: null, fence };
         });
+    }
+
+    async publishJson<T>(data: ScrapeLattesResearcherJob, fence: PipelineFence, publish: () => T): Promise<T> {
+        if (fence.key !== `scraper:lattes:${data.lattesId}` || fence.pipelineId !== data.pipelineLogId || fence.itemId !== data.pipelineItemId) {
+            throw new Error('Posse não corresponde ao job Lattes.');
+        }
+        return this.prisma.$transaction(async tx => {
+            await assertPipelineFence(tx, fence);
+            return publish();
+        }, { maxWait: 15000, timeout: 15000 });
     }
 
     async settle(
@@ -181,9 +197,25 @@ export class LattesQueueRepository {
         error?: string,
         attempts = 0,
         tipoErro: TipoErroColeta = TipoErroColeta.DESCONHECIDO,
+        fence?: PipelineFence,
     ) {
+        if (result && !fence) throw new Error('Resultado Lattes exige controle de posse.');
+        if (result && fence && result.arquivoJson !== collectionFileName(data.lattesId, fence.generation)) {
+            throw new Error('Arquivo Lattes não corresponde à versão reservada.');
+        }
+        if (fence && (fence.key !== `scraper:lattes:${data.lattesId}` || fence.pipelineId !== data.pipelineLogId || fence.itemId !== data.pipelineItemId)) {
+            throw new Error('Posse não corresponde ao job Lattes.');
+        }
         await this.locked(data.pipelineLogId, async (tx, meta) => {
+            if (fence) await assertPipelineFence(tx, fence);
             if (await tx.pipelineLogItem.findUnique({ where: { id: data.pipelineItemId } })) return;
+            // A conciliação de um lote antigo ainda registra seu erro, mas não
+            // deve mudar a situação de um pesquisador tomado por outro lote.
+            const owners = !fence ? await tx.$queryRaw<Array<{ pipeline_item_id: string }>>`
+                SELECT pipeline_item_id FROM pipeline_fence
+                WHERE chave = ${`scraper:lattes:${data.lattesId}`} FOR UPDATE
+            ` : [];
+            const replaced = owners.length > 0 && owners[0].pipeline_item_id !== data.pipelineItemId;
             const row = await tx.filaExtracaoPesquisador.findUniqueOrThrow({ where: { lattesId: data.lattesId } });
             const now = new Date();
             await tx.pipelineLogItem.create({
@@ -200,13 +232,14 @@ export class LattesQueueRepository {
                     tempoMs: Math.min(now.getTime() - (row.processamentoIniciadoEm?.getTime() || now.getTime()), 2147483647),
                 },
             });
-            await tx.filaExtracaoPesquisador.update({
+            if (!replaced) await tx.filaExtracaoPesquisador.update({
                 where: { lattesId: data.lattesId },
                 data: {
                     status: result ? FilaExtracaoStatus.CONCLUIDO : FilaExtracaoStatus.ERRO,
                     processamentoIniciadoEm: null,
                     ultimoErroId: result ? null : data.pipelineItemId,
                     ultimoErroEm: result ? null : now,
+                    ...(result && fence ? { versaoColeta: fence.generation } : {}),
                 },
             });
             if (result) meta.resultados[data.pipelineItemId] = result;

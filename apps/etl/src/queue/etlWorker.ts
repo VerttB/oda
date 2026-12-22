@@ -4,11 +4,12 @@ import { pathToFileURL } from 'node:url';
 import {
     createEtlDispatchQueue, createEtlGroupQueue, createEtlResearcherQueue, createQueueConnection,
     ETL_DISPATCH_QUEUE_SETTINGS, ETL_GROUP_QUEUE_SETTINGS, ETL_RESEARCHER_QUEUE_SETTINGS,
-    JOB_NAMES, QUEUE_NAMES, validateEtlDispatchJob, Worker,
+    cancelJobsOnLockLoss, JOB_NAMES, QUEUE_NAMES, validateEtlDispatchJob, observeWorkerLocks, Worker,
 } from '@oda/queue';
 import { reconcileEtlQueues } from './etlDispatch';
 import { EtlQueueRepository } from './etlRepository';
 import { prepareEtlBatch } from './etlBatch';
+import { retainCollectionFiles } from './collectionRetention';
 import { startAdaptiveEtl,ADAPTIVE_ETL } from './adaptiveConcurrency';
 import { prisma } from './database';
 
@@ -44,15 +45,34 @@ export async function runEtlWorkers(
     ) : null;
     const dispatchWorker = new Worker(
         dispatchQueue.name,
-        async job => {
-            if (job.name !== JOB_NAMES.ETL_DISPATCH) throw new Error('Tipo de job de despacho ETL desconhecido.');
+        async (job, _token, signal) => {
+            const assertActive = () => {
+                if (signal?.aborted) throw new Error('Lock do despacho perdido; tentativa interrompida.');
+            };
+            assertActive();
+            if (job.name !== JOB_NAMES.ETL_DISPATCH && job.name !== JOB_NAMES.ETL_COLLECTION_RETENTION) {
+                throw new Error('Tipo de job de despacho ETL desconhecido.');
+            }
             validateEtlDispatchJob(job.data);
             if (job.data.scope !== repository.scope) throw new Error('Despacho ETL pertence a outro escopo.');
             const update = (etapa: string, percentual: number) => job.updateProgress({
                 etapa, percentual, progressoEm: new Date().toISOString(),
             });
             await update('INICIANDO', 0);
-            const result = await prepareEtlBatch(job.data, groupQueue, researcherQueue, repository, update);
+            if (job.name === JOB_NAMES.ETL_COLLECTION_RETENTION) {
+                if (job.data.ids.length || job.data.tipo !== (repository.scope === 'simcc' ? 'GRUPOS' : 'TODOS')) {
+                    throw new Error('Pedido de limpeza de versões inválido.');
+                }
+                assertActive();
+                await update('LIMPANDO_VERSOES', 20);
+                const retencao = await retainCollectionFiles(repository.scope, repository, groupQueue, researcherQueue, true, assertActive);
+                assertActive();
+                console.log('[ETL Worker] Limpeza de arquivos concluída.', { jobId: job.id, ...retencao });
+                await update('CONCLUIDO', 100);
+                return { requestId: job.data.requestId, pipelineLogId: null, grupos: 0, pesquisadores: 0, retencao };
+            }
+            const result = await prepareEtlBatch(job.data, groupQueue, researcherQueue, repository, update, assertActive);
+            assertActive();
             await update('CONCLUIDO', 100);
             return result;
         },
@@ -64,6 +84,7 @@ export async function runEtlWorkers(
     );
 
     const workers = [dispatchWorker, groupWorker, ...(researcherWorker ? [researcherWorker] : [])];
+    for (const worker of workers) cancelJobsOnLockLoss(worker);
     const stopAdaptive=researcherWorker ? startAdaptiveEtl(researcherWorker,researcherQueue,async()=>{
       try {
         return await prisma.$transaction(async tx=>{
@@ -88,6 +109,7 @@ export async function runEtlWorkers(
         ETL_RESEARCHER_QUEUE_SETTINGS.reconcileIntervalMs,
     ));
     for (const worker of workers) {
+        observeWorkerLocks(worker, 'ETL Worker');
         worker.on('completed', job => { console.log('[ETL Worker] Concluido.', { fila: worker.name, jobId: job.id }); sync(); });
         worker.on('failed', (job, error) => { console.error('[ETL Worker] Tentativa falhou.', { fila: worker.name, jobId: job?.id, erro: error.message }); sync(); });
         worker.on('stalled', jobId => console.warn('[ETL Worker] Lock expirou; BullMQ verificara a retomada.', { fila: worker.name, jobId }));

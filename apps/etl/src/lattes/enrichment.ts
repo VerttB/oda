@@ -23,10 +23,10 @@ export function parsePublicationYear(value: unknown): number | null {
     return isValidPublicationYear(parsed) ? parsed : null;
 }
 
-export async function getOpenAlexData(orcid: string) {
+export async function getOpenAlexData(orcid: string, signal?: AbortSignal) {
     try {
         const url = `${OPEN_ALEX_URL}?api_key=${process.env.OPEN_ALEX_KEY}&filter=orcid:${orcid}`;
-        const response = await fetch(url);
+        const response = await fetch(url, { signal });
         if (!response.ok || response.status === 404) {
             throw new Error(`Orcid ${orcid} não encontrado no openAlex`);
         }
@@ -37,6 +37,7 @@ export async function getOpenAlexData(orcid: string) {
         const { h_index, i10_index } = data.results[0].summary_stats;
         return { h_index, i10_index, openAlexId: id };
     } catch (error: unknown) {
+        if (signal?.aborted) throw new Error('Lock do job perdido; tentativa interrompida.');
         if (error instanceof Error) {
             console.log(`Ocorrou um erro ao procurar dados openAlex para ${orcid} - ${error.message}`);
         }
@@ -55,12 +56,12 @@ function restoreAbstractFromInvertedIndex(index: Record<string, number[]>): stri
     return wordsByPosition.filter(Boolean).join(' ');
 }
 
-export async function linkProductionOpenAlex(doi: string) {
+export async function linkProductionOpenAlex(doi: string, signal?: AbortSignal) {
     try {
         const cleanDoi = normalizeDoi(doi);
         if (!process.env.OPEN_ALEX_KEY) return null;
         const url = `https://api.openalex.org/works/doi:${encodeURIComponent(cleanDoi)}?api_key=${process.env.OPEN_ALEX_KEY}`;
-        const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+        const response = await fetch(url, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000) });
         if (!response.ok || response.status === 404) {
             throw new Error('Artigo não encontrado no OpenAlex');
         }
@@ -79,20 +80,27 @@ export async function linkProductionOpenAlex(doi: string) {
         if (data.doi && normalizeDoi(data.doi) !== cleanDoi) throw new Error('DOI da resposta OpenAlex diverge do DOI consultado.');
         return { abstract, publicationYear, issn, classification: parseOpenAlexClassification(data), consultadaEm: new Date().toISOString() };
     } catch (error: unknown) {
+        if (signal?.aborted) throw new Error('Lock do job perdido; tentativa interrompida.');
         if (error instanceof Error) {
             console.log(`Ocorrou um erro ao procurar dados OpenAlex para o doi: ${doi} - ${error.message}`);
         }
     }
 }
 
-export async function linkProductionDoi(doi: string) {
+export async function linkProductionDoi(doi: string, signal?: AbortSignal) {
     try {
-        const response = await fetch(`${DOI_URL}${doi}`);
+        const response = await fetch(`${DOI_URL}${encodeURIComponent(doi)}`, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000) });
         if (!response.ok || response.status === 404) {
             throw new Error('Artigo não encontrado na api do DOI');
         }
 
         const data = await response.json();
+        const responseDoi = data?.DOI ?? data?.doi;
+        if (!data || typeof data !== 'object' || Array.isArray(data)
+            || (responseDoi != null && (typeof responseDoi !== 'string' || normalizeDoi(responseDoi) !== normalizeDoi(doi)))
+            || (!responseDoi && !data.title && !data.issued && !data.publisher && !data.abstract)) {
+            throw new Error('Resposta DOI sem metadados válidos ou com DOI divergente.');
+        }
         const abstract: string = data?.abstract ? stripHtml(data.abstract) : '';
         const publisher: string = data?.publisher || '';
         const rawUrl: string = data?.link?.[0]?.URL || data?.license?.[0]?.URL || '';
@@ -104,6 +112,7 @@ export async function linkProductionDoi(doi: string) {
 
         return { abstract, publisher, licenseUrl: productionUrl, issn };
     } catch (error: unknown) {
+        if (signal?.aborted) throw new Error('Lock do job perdido; tentativa interrompida.');
         if (error instanceof Error) {
             console.log(`Ocorrou um erro ao informações para o doi: ${doi} - ${error.message}`);
         }

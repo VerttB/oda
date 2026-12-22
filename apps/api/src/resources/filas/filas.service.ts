@@ -6,7 +6,7 @@ import {
   dgpJobId, discoveryJobId, DiscoverDgpGroupsJob,
   enqueueBackupDb, enqueueCleanupLogs, enqueueDgpGroup, enqueueDiscoveryKey, enqueueEtlDispatch, enqueueLattesResearcher,
   enqueueRefreshMv, enqueueReconcileStuckQueues, enqueueEnqueueEtl, enqueueDgpScraper, enqueueLattesScraper,
-  getBrazilState, lattesJobId, QUEUE_NAMES, ScrapeDgpGroupJob, ScrapeLattesResearcherJob,
+  getBrazilState, lattesJobId, JOB_NAMES, QUEUE_NAMES, ScrapeDgpGroupJob, ScrapeLattesResearcherJob,
   validateDiscoverDgpGroupsJob, validateEtlDispatchJob, validateEtlGroupJob, validateEtlResearcherJob,
   validateScrapeDgpGroupJob, validateScrapeLattesResearcherJob,
 } from '@oda/queue';
@@ -248,6 +248,7 @@ export class FilasService implements OnModuleDestroy {
     const result = job.returnvalue && typeof job.returnvalue === 'object' ? job.returnvalue : null;
     return {
       fila: job.data.scope === 'simcc' ? 'etl-despacho-simcc' : 'etl-despacho', jobId: job.id!, requestId: job.data.requestId, tipo: job.data.tipo,
+      ...(job.name === JOB_NAMES.ETL_COLLECTION_RETENTION ? { operacao: 'LIMPEZA_VERSOES' as const, resultadoRetencao: result?.retencao } : {}),
       ids: job.data.ids, escopo: job.data.scope, pipelineLogId: result?.pipelineLogId ?? null,
       estado: state, ...this.jobRuntime(job), progresso: this.normalizeEtlDispatchProgress(job, state),
     };
