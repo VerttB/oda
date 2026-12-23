@@ -28,7 +28,9 @@ test('cancelamento reverte carga real de grupo e pesquisador', { timeout: 120000
         execFileSync(process.execPath, [path.join(workspace, 'shared/database/node_modules/prisma/build/index.js'), 'migrate', 'deploy'], {
             cwd: path.join(workspace, 'shared/database'), env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 90000,
         });
-        const output = execFileSync(process.execPath, [path.join(__dirname, 'fixtures/lock-rollback.cjs')], {
+        // Prisma e os módulos de carga excedem o limite de heap que o Node
+        // detecta neste host; limite explícito mantém o teste isolado e estável.
+        const output = execFileSync(process.execPath, ['--max-old-space-size=512', path.join(__dirname, 'fixtures/lock-rollback.cjs')], {
             cwd: path.resolve(__dirname, '..'), env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000,
         });
         if (!output.includes('PASS:')) throw new Error('Teste de rollback não produziu confirmação.');

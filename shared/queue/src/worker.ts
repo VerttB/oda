@@ -44,6 +44,23 @@ export class Worker<DataType = any, ResultType = any, NameType extends string = 
                 this.emit('progress', job, progress);
             }
         };
-        return super.callProcessJob(job, token, signal);
+        const processing = super.callProcessJob(job, token, signal);
+        if (!signal) return processing;
+
+        // BullMQ aborta o sinal ao perder a posse, mas um processor pode estar
+        // aguardando uma operação que não aceita AbortSignal. Sem esta corrida,
+        // o job continua rastreado e o LockManager tenta renovar um lock que já
+        // não existe a cada ciclo. A promessa original continua observada pela
+        // corrida; os processadores ainda precisam respeitar o sinal e o fence
+        // de persistência para impedir efeitos tardios.
+        let onAbort: (() => void) | undefined;
+        const cancelled = new Promise<never>((_resolve, reject) => {
+            onAbort = () => reject(new Error('Tentativa interrompida após perder a posse do job.'));
+            signal.addEventListener('abort', onAbort, { once: true });
+            if (signal.aborted) onAbort();
+        });
+        return Promise.race([processing, cancelled]).finally(() => {
+            if (onAbort) signal.removeEventListener('abort', onAbort);
+        });
     }
 }

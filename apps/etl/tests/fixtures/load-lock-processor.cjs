@@ -26,6 +26,12 @@ async function load(report, assertActive) {
     if (!fs.existsSync(first)) {
         fs.writeFileSync(first, 'iniciou', { flag: 'wx' });
         while (!fs.existsSync(release)) await new Promise(resolve => setTimeout(resolve, 25));
+        try {
+            assertActive();
+        } catch (error) {
+            fs.writeFileSync(path.join(root, `${label}-stale-cancelled`), 'cancelada');
+            throw error;
+        }
     }
     assertActive();
     await report({ etapa: 'MOVENDO_ARQUIVO', percentual: 95 });

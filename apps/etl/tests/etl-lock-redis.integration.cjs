@@ -121,10 +121,12 @@ test('despacho renova o lock e retoma após perder a posse', { timeout: 120000 }
         assert.ok(jobIds.includes(second.id));
         // A tentativa antiga não deve criar lote quando retornar da operação pendente.
         mode = 'retomar';
-        releaseGate();
         await finished;
         assert.equal(created, 2, 'A tentativa antiga e a retomada criaram lotes duplicados.');
         assert.equal(await second.getState(), 'completed');
+        releaseGate();
+        await new Promise(resolve => setTimeout(resolve, 100));
+        assert.equal(created, 2, 'A tentativa antiga publicou depois da retomada.');
 
         entered = makeGate();
         mode = 'perder-lock';
@@ -141,10 +143,12 @@ test('despacho renova o lock e retoma após perder a posse', { timeout: 120000 }
         const [lostJobs] = await afterPause;
         assert.ok(lostJobs.includes(third.id));
         mode = 'retomar';
-        releaseGate();
         await thirdFinished;
         assert.equal(created, 3, 'A interrupção do Redis causou lote duplicado.');
         assert.equal(await third.getState(), 'completed');
+        releaseGate();
+        await new Promise(resolve => setTimeout(resolve, 100));
+        assert.equal(created, 3, 'A tentativa antiga publicou após a recuperação do Redis.');
 
         for (const kind of ['group', 'researcher']) {
             const targetQueue = kind === 'group' ? groupQueue : researcherQueue;
@@ -171,17 +175,20 @@ test('despacho renova o lock e retoma após perder a posse', { timeout: 120000 }
                 const [ids] = await lostLock;
                 assert.ok(ids.includes(job.id));
                 if (kind === 'group') {
-                    // A fixture espera um arquivo que só o teste pode criar.
-                    // Demonstra por que uma falha no teste antes de liberar o
-                    // arquivo deixa a tentativa cancelada sem conseguir retornar.
-                    await new Promise(resolve => setTimeout(resolve, 1500));
-                    const state = await job.getState();
-                    assert.notEqual(state, 'completed');
+                    // A primeira execução permanece bloqueada enquanto BullMQ
+                    // recupera o job; a retomada precisa terminar sem ela.
+                    await new Promise(resolve => setTimeout(resolve, 1800));
                     assert.equal(fs.existsSync(path.join(root, `${kind}-effects`)), false);
-                    console.log('Diagnóstico: sem o arquivo de liberação, a carga sintética cancelada não termina.', { state });
                 }
-                fs.writeFileSync(path.join(root, `${kind}-release`), 'continue');
                 await result;
+                assert.deepEqual(fs.readFileSync(path.join(root, `${kind}-effects`), 'utf8').trim().split('\n'), ['carga', 'settle']);
+                // Só agora liberamos a execução antiga e confirmamos que o
+                // cancelamento/fence impede publicação depois da retomada.
+                fs.writeFileSync(path.join(root, `${kind}-release`), 'continue');
+                for (let i = 0; !fs.existsSync(path.join(root, `${kind}-stale-cancelled`)); i++) {
+                    if (i >= 200) throw new Error(`Tentativa antiga ${kind} não observou o cancelamento.`);
+                    await new Promise(resolve => setTimeout(resolve, 25));
+                }
                 assert.deepEqual(fs.readFileSync(path.join(root, `${kind}-effects`), 'utf8').trim().split('\n'), ['carga', 'settle']);
             } finally { await loadEvents.close(); }
         }
