@@ -1,6 +1,7 @@
 import React from 'react'
-import { Users, FileText, FlaskConical, Calendar, MapPin } from 'lucide-react'
+import { Users, FileText, FlaskConical, Calendar, MapPin, ExternalLink } from 'lucide-react'
 import type { ResearchGroupDetail } from '#/core/interfaces'
+import { Button } from '#/components/ui/button'
 
 interface GroupHeroProps {
   group: ResearchGroupDetail
@@ -33,6 +34,14 @@ export const GroupHero: React.FC<GroupHeroProps> = ({ group }) => {
           <p className=" text-base leading-relaxed font-normal text-slate-300 md:text-lg">
             {group.description}
           </p>
+
+          {group.dgpId && /^\d{16}$/.test(group.dgpId) && (
+            <Button asChild variant="secondary" size="sm">
+              <a href={`http://dgp.cnpq.br/dgp/espelhogrupo/${group.dgpId}`} target="_blank" rel="noreferrer">
+                Ver espelho DGP <ExternalLink className="size-4" />
+              </a>
+            </Button>
+          )}
 
           <div className="flex flex-wrap gap-6 border-t border-slate-700/60 pt-4 md:gap-8">
             <div className="flex items-center gap-2.5">

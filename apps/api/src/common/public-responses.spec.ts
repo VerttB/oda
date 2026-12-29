@@ -62,8 +62,12 @@ function setup() {
     create: jest.fn().mockResolvedValue(record), update: jest.fn().mockResolvedValue(record),
   });
   const prisma = { grupoPesquisa: delegate(grupo), pesquisador: delegate(pesquisador),
-    grupoPesquisaInstituicao: { upsert: jest.fn(), deleteMany: jest.fn() }, $transaction: jest.fn() };
-  prisma.$transaction.mockImplementation(callback => callback(prisma));
+    grupoPesquisaInstituicao: { upsert: jest.fn(), deleteMany: jest.fn() },
+    $queryRaw: jest.fn().mockImplementation(query => Promise.resolve(
+      query.sql?.includes('count(*)') ? [{ total: 1 }]
+        : query.sql?.includes('FROM public.pesquisador r') ? [pesquisadorBase] : [{ id: pesquisador.id }],
+    )), $transaction: jest.fn() };
+  prisma.$transaction.mockImplementation(input => typeof input === 'function' ? input(prisma) : Promise.all(input));
   const entries = new Map<string, unknown>([['grupos-pesquisa:list', { antigo: true }], ['pesquisadores:list', { antigo: true }]]);
   const cache = { del: jest.fn(async (key: string) => entries.delete(key)),
     wrap: jest.fn(async (key: string, callback: () => Promise<unknown>) => {
@@ -130,8 +134,8 @@ describe('Contratos publicos de grupos e pesquisadores', () => {
     expect(await grupos.findAll()).toEqual(result);
     expect(prisma.grupoPesquisa.findMany).toHaveBeenCalledTimes(1);
     expectClean(await pesquisadores.findAll());
-    expect(cache.wrap).toHaveBeenCalledWith('grupos-pesquisa:list:v2', expect.any(Function));
-    expect(cache.wrap).toHaveBeenCalledWith('pesquisadores:list:v2', expect.any(Function));
+    expect(cache.wrap).toHaveBeenCalledWith('grupos-pesquisa:list:v3', expect.any(Function));
+    expect(cache.wrap).toHaveBeenCalledWith('pesquisadores:list:v3', expect.any(Function));
     expectClean(await grupos.findAll({ instituicaoId: 'instituicao-1', page: 1, size: 10 } as never));
     expect(prisma.grupoPesquisa.findMany.mock.calls[1][0].where.AND[0]).toEqual({ instituicoes: {
       some: { instituicaoId: 'instituicao-1', tipoRelacao: 'SEDE' },
@@ -150,8 +154,8 @@ describe('Contratos publicos de grupos e pesquisadores', () => {
 
   it('busca semantica, criacao e atualizacao usam os mesmos contratos', async () => {
     const { grupos, pesquisadores } = setup();
-    expectClean(await grupos.buscaSemantica('computacao'));
-    expectClean(await pesquisadores.buscaSemantica('computacao'));
+    expectClean(await grupos.findAll({ q: 'computacao', modoBusca: 'semantica' } as never));
+    expectClean(await pesquisadores.findAll({ q: 'computacao', modoBusca: 'semantica' } as never));
     const input = { nome: 'Grupo', areaPredominante: 'Computacao', instituicoes: [{ instituicaoId: 'instituicao-1', tipoRelacao: 'SEDE' as const }] };
     expectClean(await grupos.create(input));
     expectClean(await grupos.update('grupo-1', input));

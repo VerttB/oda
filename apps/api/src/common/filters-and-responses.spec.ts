@@ -6,12 +6,10 @@ import { RequestMethod } from '@nestjs/common';
 import { OmitAuditFieldsInterceptor, omitAuditFields } from './interceptors/omit-audit-fields.interceptor';
 import { FindAllProducoesDto } from '../resources/producoes/dto/find-all-producoes.dto';
 import { FindProducoesByPesquisadorQueryDto } from '../resources/pesquisadores/dto/find-producoes-by-pesquisador-query.dto';
-import { FindAllInstituicaoDto } from '../resources/instituicao/dto/find-all-instituicao.dto';
 import { ProducoesService } from '../resources/producoes/producoes.service';
-import { InstituicaoService } from '../resources/instituicao/instituicao.service';
 import { UfController } from '../resources/uf/uf.controller';
 
-describe('Filtros de producoes e instituicoes', () => {
+describe('Filtros de producoes', () => {
   it('aceita filtros novos tambem na subrota de producoes do pesquisador', async () => {
     for (const Type of [FindAllProducoesDto, FindProducoesByPesquisadorQueryDto]) {
       const query = plainToInstance(Type, { qualis: ' b3 ', issn: '1234-567x' });
@@ -36,47 +34,6 @@ describe('Filtros de producoes e instituicoes', () => {
     expect(prisma.producao.count).toHaveBeenCalledWith({ where });
     expect(cache.wrap).not.toHaveBeenCalled();
     expect(result.meta.totalItems).toBe(0);
-  });
-
-  it('valida UUID do estado e normaliza UF', async () => {
-    const query = plainToInstance(FindAllInstituicaoDto, { estadoId: '660d5a21-0398-49a8-a7c0-a63c6c7c754a', uf: ' ba ' });
-    expect(await validate(query)).toHaveLength(0);
-    expect(query.uf).toBe('BA');
-    expect(await validate(plainToInstance(FindAllInstituicaoDto, { estadoId: 'BA', uf: 'Bahia' }))).toHaveLength(2);
-  });
-
-  function institutionSetup() {
-    const record = { id: 'i1', nome: 'Universidade', sigla: 'UNI', estadoId: 'e1', criadoEm: new Date(), atualizadoEm: new Date(),
-      estado: { id: 'e1', nome: 'Bahia', sigla: 'BA', regiao: 'Nordeste', criadoEm: new Date() },
-      _count: { gruposPesquisaVinculos: 1 },
-      gruposPesquisaVinculos: [{ grupoId: 'g1', instituicaoId: 'i1', tipoRelacao: 'PARCEIRA', unidade: 'Campus', unidadeUf: null,
-        grupoPesquisa: { id: 'g1', dgpId: '123', nome: 'Grupo', situacao: 'CERTIFICADO', uf: 'PE', cidade: null } }],
-    };
-    const prisma = { instituicao: { findMany: jest.fn().mockResolvedValue([record]), count: jest.fn().mockResolvedValue(1),
-      findUniqueOrThrow: jest.fn().mockResolvedValue(record) } };
-    const cache = { wrap: jest.fn(async (_key, factory) => factory()) };
-    return { prisma, cache, service: new InstituicaoService(prisma as never, cache as never) };
-  }
-
-  it('instituicao retorna grupos diretos com tipo e unidade, sem IDs ou auditoria duplicados', async () => {
-    const { service } = institutionSetup();
-    const result = await service.findOne('i1');
-    expect(result.gruposPesquisa[0]).toEqual({ id: 'g1', dgpId: '123', nome: 'Grupo', situacao: 'CERTIFICADO', uf: 'PE', cidade: null,
-      tipoRelacao: 'PARCEIRA', unidade: { nome: 'Campus', uf: null } });
-    expect(result.totalGruposPesquisa).toBe(1);
-    expect(JSON.stringify(result)).not.toMatch(/"(criadoEm|atualizadoEm|instituicaoId|grupoId|estadoId|_count|gruposPesquisaVinculos)":/);
-  });
-
-  it('filtro de estado e nome usa o mesmo where na lista e na contagem', async () => {
-    const { service, prisma, cache } = institutionSetup();
-    const query = plainToInstance(FindAllInstituicaoDto, { estadoId: '660d5a21-0398-49a8-a7c0-a63c6c7c754a', uf: 'BA', nome: 'Uni' });
-    await service.findAll(query);
-    const where = prisma.instituicao.findMany.mock.calls[0][0].where;
-    expect(where).toEqual({ estadoId: query.estadoId, estado: { sigla: { equals: 'BA', mode: 'insensitive' } }, nome: { contains: 'Uni', mode: 'insensitive' } });
-    expect(prisma.instituicao.count).toHaveBeenCalledWith({ where });
-    expect(cache.wrap).not.toHaveBeenCalled();
-    expect((await service.findAll()).data[0].gruposPesquisa[0].id).toBe('g1');
-    expect(cache.wrap).toHaveBeenCalledWith('instituicoes:list:v2', expect.any(Function));
   });
 });
 

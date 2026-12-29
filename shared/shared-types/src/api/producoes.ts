@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PaginationQuerySchema, SortOrderSchema } from './pagination';
+import { PaginationQuerySchema, SemanticSearchQueryFields, SortOrderSchema } from './pagination';
 import { createPaginatedResponseSchema } from './pagination';
 
 export const TipoProducaoSchema = z.enum(['ARTIGO', 'LIVROCAPITULO', 'OUTRA']);
@@ -26,8 +26,11 @@ export const UpdateProducaoRequestSchema =
   CreateProducaoRequestSchema.partial();
 
 export const FindAllProducoesQuerySchema = PaginationQuerySchema.extend({
+  ...SemanticSearchQueryFields,
   titulo: z.string().optional(),
   ano: z.coerce.number().int().optional(),
+  anoInicio: z.coerce.number().int().min(1000).max(9999).optional(),
+  anoFim: z.coerce.number().int().min(1000).max(9999).optional(),
   tipo: TipoProducaoSchema.optional(),
   qualis: QualisSchema.optional(),
   issn: z.string().trim().toUpperCase().regex(/^\d{4}-?\d{3}[\dX]$/).optional(),
@@ -52,6 +55,10 @@ export type FindProducoesByPesquisadorQuery = z.infer<
 // ==========================================
 
 const RawVinculoResponseSchema = z.record(z.string(), z.unknown());
+export const ProducaoPalavraChaveVinculoResponseSchema = z.object({
+  producaoId: z.string(),
+  palavraChaveId: z.string(),
+});
 
 export const ProducaoResponseSchema = z.object({
   id: z.string(),
@@ -65,7 +72,7 @@ export const ProducaoResponseSchema = z.object({
   qualis: QualisSchema.nullable(),
   resumo: z.string().nullable(),
   autores: z.array(RawVinculoResponseSchema).optional(),
-  palavrasChave: z.array(RawVinculoResponseSchema).optional(),
+  palavrasChave: z.array(ProducaoPalavraChaveVinculoResponseSchema).optional(),
 }).passthrough();
 
 export const ProducaoPesquisadorResponseSchema = z.object({

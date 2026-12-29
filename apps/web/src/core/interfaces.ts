@@ -10,6 +10,7 @@ export type TabType =
 
 export interface Author {
   id: string
+  lattesId?: string
   name: string
   role: string
   avatar: string
@@ -36,7 +37,7 @@ export interface DirectoryGroupItem {
   name: string
   institution: string
   knowledgeArea: string
-  status: 'Ativo' | 'Arquivado'
+  status: string
   uf: string
   since: string
   membersCount?: number
@@ -137,6 +138,7 @@ export interface ResearchLine {
 
 export interface ResearchGroupDetail {
   id: string
+  dgpId?: string
   name: string
   primaryArea: string
   secondaryTag: string

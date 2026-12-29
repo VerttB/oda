@@ -4,25 +4,16 @@ import { PrismaService } from '@/prisma/prisma.service';
 import {
   CreatePesquisadorRequest,
   UpdatePesquisadorRequest,
+  getPagination,
+  buildPaginationMeta,
 } from '@oda/shared-types';
 import { FindAllPesquisadoresDto } from './dto/find-all-pesquisadores.dto';
 import { FormacaoAcademica, Prisma, TipoPesquisador } from '@oda/database';
 import { LangchainGatewayService } from '../langchain/langchain.service';
 import { toPesquisadorResponse } from './pesquisadores.response';
-import { findIdsByAccentInsensitiveText } from '@/common/database/accent-insensitive-search';
+import { findResearchersByName } from './search/name-search';
+import { validateSearchQuery, withoutSearchControls } from '@/common/search/semantic-query';
 const PESQUISADORES_LIST_CACHE_KEY = 'pesquisadores:list:v3';
-
-const getPagination = (query?: { page?: number; size?: number }) => {
-  const page = query?.page ?? 1;
-  const size = query?.size ?? 30;
-
-  return {
-    page,
-    size,
-    skip: (page - 1) * size,
-    take: size === 0 ? undefined : size,
-  };
-};
 
 @Injectable()
 export class PesquisadoresService {
@@ -48,6 +39,12 @@ export class PesquisadoresService {
   }
 
   async findAll(query?: FindAllPesquisadoresDto) {
+    if (query?.q && !query.modoBusca) query = { ...query, modoBusca: 'textual' };
+    validateSearchQuery(query);
+    const nameQuery = query?.nome ?? (query?.modoBusca === 'textual' ? query.q : undefined);
+    if (query && nameQuery && query.modoBusca !== 'semantica') {
+      return findResearchersByName(this.prismaService, { ...query, nome: nameQuery });
+    }
     const where: Prisma.PesquisadorWhereInput = {};
     const pagination = getPagination(query);
     const orderBy = [
@@ -57,11 +54,6 @@ export class PesquisadoresService {
     const hasCustomOrdering = Boolean(query?.ordenarPor || query?.ordem);
 
     if (query) {
-      if (query.nome) {
-        where.id = {
-          in: await findIdsByAccentInsensitiveText(this.prismaService, 'pesquisador', query.nome),
-        };
-      }
       if (query.formacaoAcademica) {
         where.formacaoAcademica = query.formacaoAcademica;
       }
@@ -84,7 +76,28 @@ export class PesquisadoresService {
       }
     }
 
-    if (Object.keys(where).length > 0 || pagination.page > 1 || pagination.size !== 30 || hasCustomOrdering) {
+    if (query?.modoBusca === 'semantica') {
+      const filters = withoutSearchControls(query as unknown as Record<string, unknown>);
+      const { results, totalItems } = await this.langchainService.semanticSearch(
+        query.q!, 'PESQUISADOR', pagination.size, pagination.skip, filters,
+      );
+      const ids = results.map(result => result.sourceId);
+      const pesquisadores = ids.length === 0 ? [] : await this.prismaService.pesquisador.findMany({
+        where: { id: { in: ids } },
+        omit: { criadoEm: true, atualizadoEm: true },
+      });
+      const pesquisadoresPorId = new Map(pesquisadores.map(pesquisador => [pesquisador.id, pesquisador]));
+
+      return {
+        data: ids.flatMap(id => {
+          const pesquisador = pesquisadoresPorId.get(id);
+          return pesquisador ? [toPesquisadorResponse(pesquisador)] : [];
+        }),
+        meta: buildPaginationMeta(pagination, totalItems),
+      };
+    }
+
+    if (Object.keys(where).length > 0 || !pagination.isDefault || hasCustomOrdering) {
       const [data, totalItems] = await Promise.all([
         this.prismaService.pesquisador.findMany({
           where,
@@ -95,16 +108,9 @@ export class PesquisadoresService {
         }),
         this.prismaService.pesquisador.count({ where }),
       ]);
-      const totalPages = pagination.size === 0 ? 1 : Math.ceil(totalItems / pagination.size);
-
       return {
         data: data.map(toPesquisadorResponse),
-        meta: {
-          page: pagination.page,
-          size: pagination.size,
-          totalItems,
-          totalPages,
-        },
+        meta: buildPaginationMeta(pagination, totalItems),
       };
     }
 
@@ -118,46 +124,11 @@ export class PesquisadoresService {
         }),
         this.prismaService.pesquisador.count(),
       ]);
-      const totalPages = pagination.size === 0 ? 1 : Math.ceil(totalItems / pagination.size);
-
       return {
         data: data.map(toPesquisadorResponse),
-        meta: {
-          page: pagination.page,
-          size: pagination.size,
-          totalItems,
-          totalPages,
-        },
+        meta: buildPaginationMeta(pagination, totalItems),
       };
     });
-  }
-
-  async buscaSemantica(query: string, page?: number, size?: number) {
-    const pageNum = page ? Number(page) : 1;
-    const sizeNum = size ? Number(size) : 30;
-    const offset = (pageNum - 1) * sizeNum;
-
-    const { results, totalItems } = await this.langchainService.semanticSearch(query, 'PESQUISADOR', sizeNum, offset);
-    const ids = results.map(r => r.sourceId);
-
-    if (ids.length === 0) {
-      return { data: [], meta: { page: pageNum, size: sizeNum, totalItems: 0, totalPages: 0 } };
-    }
-
-    const pesquisadores = await this.prismaService.pesquisador.findMany({
-      where: { id: { in: ids } },
-      include: {
-        areasConhecimento: { include: { area: true } }
-      }
-    });
-
-    const data = ids.flatMap(id => {
-      const pesquisador = pesquisadores.find(p => p.id === id);
-      return pesquisador ? [toPesquisadorResponse(pesquisador)] : [];
-    });
-    const totalPages = Math.ceil(totalItems / sizeNum);
-
-    return { data, meta: { page: pageNum, size: sizeNum, totalItems, totalPages } };
   }
 
   async findOne(id: string) {

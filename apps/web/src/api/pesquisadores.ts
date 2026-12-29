@@ -1,11 +1,15 @@
-import { API_BASE_URL } from '#/api/config'
+import { API_BASE_URL, API_ASSET_BASE_URL } from '#/api/config'
+import { getApiAssetUrl } from '#/api/base-url'
+import { formatProductionYear } from '#/api/producoes'
 import type { SortOrder } from '#/api/sorting'
-import type { ResearcherItem } from '#/core/interfaces'
+import type { ProductionItem, ResearcherItem } from '#/core/interfaces'
 import type {
   FindAllPesquisadoresQuery,
   MetricasPesquisadoresResponse,
   PaginatedPesquisadorResumoResponse,
   PesquisadorResumoResponse,
+  PesquisadorResponse,
+  PesquisadorMetricasResponse,
 } from '@oda/shared-types'
 
 export type ResearcherSortField =
@@ -33,6 +37,14 @@ export const researchersQueryKey = (filters: ResearchersFilters = {}) => [
 ]
 
 export const researchersMetricsQueryKey = ['researchers-metrics']
+export const researcherDetailQueryKey = (researcherId: string) => [
+  'researcher',
+  researcherId,
+]
+export const researcherMetricsQueryKey = (researcherId: string) => [
+  'researcher-metrics',
+  researcherId,
+]
 
 export type ResearchersPage = {
   data: ResearcherItem[]
@@ -59,29 +71,33 @@ export type ResearchersMetrics = {
   }[]
 }
 
-function normalizeApiAssetUrl(url?: string | null) {
-  if (!url) {
-    return undefined
-  }
+type ResearcherGroup = NonNullable<PesquisadorResponse['membrosGrupo']>[number]
+type ResearcherArea = NonNullable<PesquisadorResponse['areasConhecimento']>[number]
+type ResearcherProduction = NonNullable<PesquisadorResponse['producoes']>[number]
 
-  if (url.startsWith('/')) {
-    return `${API_BASE_URL}${url}`
+export type ResearcherProfile = {
+  researcher: ResearcherItem & {
+    orcidId: string | null
+    openAlexId: string | null
   }
-
-  return url
+  groups: ResearcherGroup[]
+  areas: ResearcherArea[]
+  productions: ProductionItem[]
 }
+
+export type ResearcherProfileMetrics = PesquisadorMetricasResponse
 
 function getInitials(name: string) {
   return name
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
+    .map((part) => part[0].toUpperCase())
     .join('')
 }
 
 function getDegreeLabel(value?: string | null) {
-  switch (value) {
+  switch (value?.trim().toUpperCase()) {
     case 'GRADUACAO':
       return 'Graduação'
     case 'ESPECIALIZACAO':
@@ -98,7 +114,7 @@ function getDegreeLabel(value?: string | null) {
 }
 
 function getResearcherTypeLabel(value?: string | null) {
-  switch (value) {
+  switch (value?.trim().toUpperCase()) {
     case 'TECNICO':
       return 'Técnico'
     case 'ESTUDANTE':
@@ -108,7 +124,7 @@ function getResearcherTypeLabel(value?: string | null) {
     case 'COLABORADOR_ESTRANGEIRO':
       return 'Colaborador estrangeiro'
     default:
-      return 'Pesquisador'
+      return 'Tipo não informado'
   }
 }
 
@@ -132,22 +148,22 @@ function getResearchersFromResponse(
   return {
     data,
     meta: {
-      page: response.meta?.page ?? 1,
-      size: response.meta?.size ?? data.length,
-      totalItems: response.meta?.totalItems ?? data.length,
-      totalPages: response.meta?.totalPages ?? 1,
+      page: response.meta.page,
+      size: response.meta.size,
+      totalItems: response.meta.totalItems,
+      totalPages: response.meta.totalPages,
     },
   }
 }
 
 function mapResearcher(researcher: PesquisadorResumoResponse): ResearcherItem {
-  const name = researcher.nome ?? 'Pesquisador sem nome'
-  const avatar = normalizeApiAssetUrl(researcher.imageUrl)
+  const name = researcher.nome
+  const avatar = getApiAssetUrl(researcher.imageUrl, API_ASSET_BASE_URL)
 
   return {
     id: researcher.id,
     name,
-    institution: 'Instituição não informada',
+    institution: '',
     degree: getDegreeLabel(researcher.formacaoAcademica),
     title: getResearcherTypeLabel(researcher.tipo),
     isActive: true,
@@ -242,4 +258,61 @@ export async function getResearchersMetrics(): Promise<ResearchersMetrics> {
       count: item.total,
     })),
   }
+}
+
+function mapResearcherProduction(production: ResearcherProduction): ProductionItem {
+  const type =
+    production.tipo === 'ARTIGO'
+      ? 'Artigo'
+      : production.tipo === 'LIVROCAPITULO'
+        ? 'Capítulo de livro'
+        : 'Outra produção'
+
+  return {
+    id: production.id,
+    title: production.titulo,
+    authors: [],
+    venue: production.veiculo ?? undefined,
+    journalOrConference: production.veiculo ?? undefined,
+    year: formatProductionYear(production.ano),
+    qualis: production.qualis ?? undefined,
+    type,
+    openAccess: Boolean(production.url),
+    isOpenAccess: Boolean(production.url),
+    doi: production.doi ?? undefined,
+    url: production.url ?? undefined,
+    abstract: production.resumo ?? undefined,
+    issn: production.issn ?? undefined,
+  }
+}
+
+export async function getResearcherDetail(
+  researcherId: string,
+): Promise<ResearcherProfile> {
+  const response = await fetchJson<PesquisadorResponse | null>(
+    `/pesquisadores/${encodeURIComponent(researcherId)}`,
+  )
+
+  if (!response) {
+    throw new Error('Pesquisador não encontrado.')
+  }
+
+  return {
+    researcher: {
+      ...mapResearcher(response),
+      orcidId: response.orcidId,
+      openAlexId: response.openAlexId,
+    },
+    groups: response.membrosGrupo ?? [],
+    areas: response.areasConhecimento ?? [],
+    productions: (response.producoes ?? []).map(mapResearcherProduction),
+  }
+}
+
+export async function getResearcherProfileMetrics(
+  researcherId: string,
+): Promise<ResearcherProfileMetrics> {
+  return fetchJson<ResearcherProfileMetrics>(
+    `/pesquisadores/${encodeURIComponent(researcherId)}/metricas`,
+  )
 }

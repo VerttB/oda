@@ -1,14 +1,15 @@
 import * as path from 'path';
 import * as fs from 'fs';
+import { randomUUID } from 'node:crypto';
 import { Configuration, purgeDefaultStorages } from 'crawlee';
 import type { PlaywrightCrawlerOptions } from 'crawlee';
 import type { BrowserContext } from 'playwright';
-import type { DataScope } from '@oda/queue';
+import { SCRAPER_ENQUEUE_LIMITS, type DataScope } from '@oda/queue';
 
 // Limites operacionais ficam em codigo ate termos medidas de uma coleta prolongada.
 export const SCRAPER_SETTINGS = {
     lattes: {
-        take: 500,
+        take: SCRAPER_ENQUEUE_LIMITS.lattes,
         batchSize: 15,
         maxConcurrency: 1,
         requestHandlerTimeoutSecs: 1200,
@@ -17,7 +18,7 @@ export const SCRAPER_SETTINGS = {
         staleResultRetryDelayMs: 60000,
     },
     dgp: {
-        take: 200,
+        take: SCRAPER_ENQUEUE_LIMITS.dgp,
         maxConcurrency: 1,
         requestHandlerTimeoutSecs: 3600,
         maxRequestRetries: 3,
@@ -122,6 +123,21 @@ export function saveJson(data: any, dir: string, fileName: string) {
     const filePath = path.join(dir, `${fileName}.json`);
     const json = JSON.stringify(data, null, 2);
     fs.writeFileSync(filePath, json, 'utf-8');
+    return Buffer.byteLength(json, 'utf-8');
+}
+
+/** Evita que leitores encontrem um JSON parcialmente escrito. */
+export function saveJsonAtomically(data: unknown, dir: string, fileName: string, immutable = false): number {
+    const json = JSON.stringify(data, null, 2);
+    const target = path.join(dir, `${fileName}.json`);
+    const temporary = path.join(dir, `.${fileName}.${randomUUID()}.tmp`);
+    try {
+        fs.writeFileSync(temporary, json, { encoding: 'utf-8', flag: 'wx' });
+        if (immutable) fs.linkSync(temporary, target);
+        else fs.renameSync(temporary, target);
+    } finally {
+        fs.rmSync(temporary, { force: true });
+    }
     return Buffer.byteLength(json, 'utf-8');
 }
 

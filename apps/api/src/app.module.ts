@@ -15,11 +15,14 @@ import { UfModule } from './resources/uf/uf.module';
 import { AuthModule } from './resources/auth/auth.module';
 import { APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { OmitAuditFieldsInterceptor } from './common/interceptors/omit-audit-fields.interceptor';
+import { ImageUrlsInterceptor } from './common/interceptors/image-urls.interceptor';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { MetricasModule } from './resources/metricas/metricas.module';
 import { ZodSerializerInterceptor, ZodValidationPipe } from 'nestjs-zod';
 import { FilasModule } from './resources/filas/filas.module';
 import { LoggerMiddleware } from './common/logger/logger.middleware';
+import { ObservabilidadeModule } from './resources/observabilidade/observabilidade.module';
+import { RateLimitModule } from './common/rate-limit/rate-limit.module';
 
 @Module({
   imports: [
@@ -33,6 +36,7 @@ import { LoggerMiddleware } from './common/logger/logger.middleware';
     },
     CacheModule,
     AuthModule,
+    RateLimitModule,
     GruposPesquisaModule,
     InstituicaoModule,
     LangchainGatewayModule,
@@ -43,6 +47,7 @@ import { LoggerMiddleware } from './common/logger/logger.middleware';
     UfModule,
     MetricasModule,
     FilasModule,
+    ObservabilidadeModule,
   ],
   controllers: [AppController],
   providers: [
@@ -50,10 +55,8 @@ import { LoggerMiddleware } from './common/logger/logger.middleware';
     { provide: APP_PIPE, useClass: ZodValidationPipe },
     { provide: APP_INTERCEPTOR, useClass: ZodSerializerInterceptor },
     { provide: APP_INTERCEPTOR, useClass: OmitAuditFieldsInterceptor },
-    // {
-    //   provide: APP_GUARD,
-    //   useClass: JwtAuthGuard,
-    // },
+    { provide: APP_INTERCEPTOR, useClass: ImageUrlsInterceptor },
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
   ],
 })
 export class AppModule implements NestModule{

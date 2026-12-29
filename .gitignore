@@ -9,7 +9,10 @@ generated
 *.tsbuildinfo
 storage
 storage-*
+# O storage dos crawlers continua ignorado; este e o pacote de codigo compartilhado.
+!/shared/storage/
 data
+docs/
 # Apache Hop Local
 .hop/
 hop-config.json

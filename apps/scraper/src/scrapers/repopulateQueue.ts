@@ -4,6 +4,7 @@ import { prisma } from '../common/database';
 import { DGP_DATA_DIR } from '../common/config';
 import { FilaExtracaoStatus } from '@oda/database';
 import { log } from 'crawlee';
+import { collectionFileName, parseCollectionFileName } from '@oda/queue';
 
 export async function repopulateQueue() {
     log.info(`[Queue] Lendo arquivos locais de grupos DGP em: ${DGP_DATA_DIR}`);
@@ -13,7 +14,19 @@ export async function repopulateQueue() {
         return;
     }
 
-    const files = fs.readdirSync(DGP_DATA_DIR).filter(f => f.endsWith('.json'));
+    const names = new Set(fs.readdirSync(DGP_DATA_DIR));
+    const ids = [...new Set([...names].flatMap(name => { const file = parseCollectionFileName(name); return file ? [file.id] : []; }))];
+    const files: string[] = [];
+    for (let offset = 0; offset < ids.length; offset += 500) {
+        const slice = ids.slice(offset, offset + 500);
+        const groups = await prisma.filaExtracaoGrupo.findMany({ where: { dgpId: { in: slice } }, select: { dgpId: true, versaoColeta: true } });
+        const versions = new Map(groups.map(group => [group.dgpId, group.versaoColeta]));
+        for (const id of slice) {
+            const version = versions.get(id) ?? 0n;
+            const name = version > 0n ? collectionFileName(id, version) : `${id}.json`;
+            if (names.has(name)) files.push(name);
+        }
+    }
     log.info(`[Queue] Encontrados ${files.length} arquivos JSON.`);
 
     let addedCount = 0;

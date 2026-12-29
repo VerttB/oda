@@ -1,12 +1,11 @@
 import './env';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
+import { inspectRaw } from './rawDiagnostics';
+import { retainCollectionFiles } from './collectionRetention';
 import {
     createEtlDispatchQueue, createEtlGroupQueue, createEtlResearcherQueue, DataScope, etlGroupJobId, etlResearcherJobId, parseDataScope,
     validateEtlGroupJob, validateEtlResearcherJob,
 } from '@oda/queue';
-import { getEtlDataPaths } from '../commom/config';
-import { inspectEtlFile, resolveEtlFile } from '../commom/etlFile';
+import { listDescriptors } from './etlBatch';
 import { prisma } from './database';
 import { reconcileEtlQueues } from './etlDispatch';
 import { EtlFileDescriptor, EtlQueueRepository } from './etlRepository';
@@ -22,7 +21,10 @@ function printHelp() {
     console.log('pnpm queue:etl:worker');
     console.log('pnpm queue:etl:status [grupos|pesquisadores] [id]');
     console.log('pnpm queue:etl:reconcile');
+    console.log('pnpm -F @oda/etl queue:etl diagnostico [--scope default|simcc] (somente leitura)');
+    console.log('pnpm -F @oda/etl queue:etl limpar-versoes [--scope default|simcc] [--apply]');
     console.log('Sem IDs, enqueue le todos os JSONs ainda presentes em raw-data.');
+    console.log('Todos os comandos aceitam --scope default|simcc; padrao: default.');
 }
 
 function parseArgs(args: string[]) {
@@ -35,25 +37,6 @@ function parseArgs(args: string[]) {
         else positional.push(arg);
     }
     return { scope, positional };
-}
-
-function listDescriptors(kind: EtlKind, ids: string[], scope: DataScope): EtlFileDescriptor[] {
-    const fileKind = kind === 'grupos' ? 'dgp' : 'lattes';
-    const paths = getEtlDataPaths(scope);
-    const rawDir = kind === 'grupos' ? paths.dgpDir : paths.lattesDir;
-    const files = ids.length
-        ? [...new Set(ids)].map(id => {
-            if (!/^\d{16}$/.test(id)) throw new Error(`ID ETL invalido: ${id}`);
-            return resolveEtlFile(fileKind, `${id}.json`, scope);
-        })
-        : fs.existsSync(rawDir)
-            ? fs.readdirSync(rawDir).filter(file => /^\d{16}\.json$/.test(file)).sort().map(file => path.join(rawDir, file))
-            : [];
-    return files.map(filePath => ({
-        id: path.basename(filePath, '.json'),
-        scope,
-        ...inspectEtlFile(filePath),
-    }));
 }
 
 async function availableGroups(
@@ -130,14 +113,22 @@ async function main() {
     const { scope: dataScope, positional } = parseArgs(rawArgs);
     const [firstArg, ...remaining] = positional;
     if (!command || process.argv.includes('--help') || process.argv.includes('-h')) { printHelp(); return; }
-    if (!['enqueue', 'worker', 'status', 'reconcile'].includes(command)) throw new Error('Comando de fila ETL desconhecido. Use --help.');
-    if (command !== 'enqueue' && dataScope !== 'default') throw new Error('--scope so pode ser usado ao enfileirar o ETL.');
+    if (!['enqueue', 'worker', 'status', 'reconcile','diagnostico', 'limpar-versoes'].includes(command)) throw new Error('Comando de fila ETL desconhecido. Use --help.');
 
-    const groupQueue = createEtlGroupQueue();
+    const groupQueue = createEtlGroupQueue(dataScope);
     const researcherQueue = createEtlResearcherQueue();
-    const dispatchQueue = createEtlDispatchQueue();
-    const repository = new EtlQueueRepository(prisma);
+    const dispatchQueue = createEtlDispatchQueue(dataScope);
+    const repository = new EtlQueueRepository(prisma, dataScope);
     try {
+        if (command === 'limpar-versoes') {
+            if (positional.length > 1 || (firstArg && firstArg !== '--apply')) throw new Error('Use limpar-versoes [--apply].');
+            console.log(JSON.stringify(await retainCollectionFiles(dataScope, repository, groupQueue, researcherQueue, firstArg === '--apply'), null, 2));
+            return;
+        }
+        if(command==='diagnostico') {
+            console.log(JSON.stringify(await inspectRaw(dataScope,groupQueue,researcherQueue),null,2));
+            return;
+        }
         if (command === 'worker') {
             if (firstArg) throw new Error('O comando worker nao recebe argumentos.');
             await runEtlWorkers(groupQueue, researcherQueue, dispatchQueue, repository);
@@ -151,9 +142,10 @@ async function main() {
         }
         if (command === 'status') {
             const kind = firstArg as EtlKind | undefined;
+            if (dataScope === 'simcc' && kind === 'pesquisadores') throw new Error('SIMCC processa apenas grupos.');
             if (kind && kind !== 'grupos' && kind !== 'pesquisadores') throw new Error('Use status grupos ou status pesquisadores.');
             if (remaining.length > 1) throw new Error('Consulte apenas um job por vez.');
-            await printStatus(kind, remaining[0], groupQueue, researcherQueue);
+            await printStatus(dataScope === 'simcc' ? 'grupos' : kind, remaining[0], groupQueue, researcherQueue);
             return;
         }
 
@@ -165,9 +157,9 @@ async function main() {
         }
         await reconcileEtlQueues(groupQueue, researcherQueue, repository);
         const groupFiles = enqueueScope === 'all' || enqueueScope === 'grupos'
-            ? listDescriptors('grupos', remaining, dataScope) : [];
+            ? await listDescriptors('grupos', remaining, dataScope, repository) : [];
         const researcherFiles = enqueueScope === 'all' || enqueueScope === 'pesquisadores'
-            ? listDescriptors('pesquisadores', remaining, dataScope) : [];
+            ? await listDescriptors('pesquisadores', remaining, dataScope, repository) : [];
         const groups = await availableGroups(groupFiles, groupQueue, repository);
         const researchers = await availableResearchers(researcherFiles, researcherQueue, repository);
         if (!groups.length && !researchers.length) {

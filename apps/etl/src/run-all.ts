@@ -9,7 +9,7 @@ dotenv.config({
 import { getEtlDataPaths } from './commom/config';
 import { runGroupEtl } from './dgpEtl';
 import { runPesquisadorEtl } from './lattesEtl';
-import { DataScope, parseDataScope } from '@oda/queue';
+import { DataScope, parseCollectionFileName, parseDataScope } from '@oda/queue';
 
 function readScope(args: string[]): DataScope {
     if (!args.length) return 'default';
@@ -24,10 +24,10 @@ async function runAll() {
     console.log("=== RUNNING ETL FOR ALL GROUPS AND RESEARCHERS ===");
     
     const groupFiles = fs.existsSync(dgpDir)
-        ? fs.readdirSync(dgpDir).filter(f => f.endsWith('.json'))
+        ? fs.readdirSync(dgpDir).filter(f => f.endsWith('.json') && !(parseCollectionFileName(f)?.version))
         : [];
     const lattesFiles = scope === 'default' && fs.existsSync(lattesDir)
-        ? fs.readdirSync(lattesDir).filter(f => f.endsWith('.json'))
+        ? fs.readdirSync(lattesDir).filter(f => f.endsWith('.json') && !(parseCollectionFileName(f)?.version))
         : [];
 
     console.log(`[ETL-ALL] Found ${groupFiles.length} group files in raw-data.`);

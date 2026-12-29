@@ -5,21 +5,11 @@ import { CreateAreaConhecimentoDto } from './dto/create-area-conhecimento.dto';
 import { UpdateAreaConhecimentoDto } from './dto/update-area-conhecimento.dto';
 import { FindAllAreaConhecimentoDto } from './dto/find-all-area-conhecimento.dto';
 import { Prisma } from '@oda/database';
-import { findIdsByAccentInsensitiveText } from '@/common/database/accent-insensitive-search';
+import { searchNamePage } from '@/common/search/name-page';
+import { getPagination, buildPaginationMeta } from '@oda/shared-types';
 
 const AREA_CONHECIMENTO_LIST_KEY = 'area-conhecimento:list:v3';
-
-const getPagination = (query?: { page?: number; size?: number }) => {
-  const page = query?.page ?? 1;
-  const size = query?.size ?? 30;
-
-  return {
-    page,
-    size,
-    skip: (page - 1) * size,
-    take: size === 0 ? undefined : size,
-  };
-};
+const nameSortColumns = { nome: Prisma.sql`a.nome`, tipo: Prisma.sql`a.tipo` };
 
 const areaConhecimentoResumoSelect = {
   id: true,
@@ -59,6 +49,18 @@ export class AreaConhecimentoService {
       }
     
       async findAll(query?: FindAllAreaConhecimentoDto) {
+        if (query?.nome) {
+          const filters: Prisma.Sql[] = [];
+          if (query.tipo) filters.push(Prisma.sql`a.tipo = ${query.tipo}::public.tipo_area_conhecimento`);
+          if (query.areaPaiId) filters.push(Prisma.sql`a.area_pai_id = ${query.areaPaiId}`);
+          return searchNamePage(this.prismaService, query, query.nome, {
+            from: Prisma.sql`public.area_conhecimento a`, id: Prisma.sql`a.id`,
+            name: Prisma.sql`a.nome`, orderBy: nameSortColumns[query.ordenarPor ?? 'nome'], filters,
+          }, (tx, ids) => tx.areaConhecimento.findMany({
+            where: { id: { in: ids } }, select: areaConhecimentoResumoSelect,
+          }));
+        }
+
         const where: Prisma.AreaConhecimentoWhereInput = {};
         const pagination = getPagination(query);
         const orderBy = [
@@ -67,11 +69,6 @@ export class AreaConhecimentoService {
         ] as Prisma.AreaConhecimentoOrderByWithRelationInput[];
         const hasCustomOrdering = Boolean(query?.ordenarPor || query?.ordem);
 
-        if (query?.nome) {
-          where.id = {
-            in: await findIdsByAccentInsensitiveText(this.prismaService, 'areaConhecimento', query.nome),
-          };
-        }
         if (query?.tipo) {
           where.tipo = query.tipo;
         }
@@ -79,7 +76,7 @@ export class AreaConhecimentoService {
           where.areaPaiId = query.areaPaiId;
         }
 
-        if (Object.keys(where).length > 0 || pagination.page > 1 || pagination.size !== 30 || hasCustomOrdering) {
+        if (Object.keys(where).length > 0 || !pagination.isDefault || hasCustomOrdering) {
           const [data, totalItems] = await Promise.all([
             this.prismaService.areaConhecimento.findMany({
               where,
@@ -90,9 +87,7 @@ export class AreaConhecimentoService {
             }),
             this.prismaService.areaConhecimento.count({ where }),
           ]);
-          const totalPages = pagination.size === 0 ? 1 : Math.ceil(totalItems / pagination.size);
-
-          return { data, meta: { page: pagination.page, size: pagination.size, totalItems, totalPages } };
+          return { data, meta: buildPaginationMeta(pagination, totalItems) };
         }
 
         return this.cacheManager.wrap(AREA_CONHECIMENTO_LIST_KEY, async () => {
@@ -105,9 +100,7 @@ export class AreaConhecimentoService {
             }),
             this.prismaService.areaConhecimento.count(),
           ]);
-          const totalPages = pagination.size === 0 ? 1 : Math.ceil(totalItems / pagination.size);
-
-          return { data, meta: { page: pagination.page, size: pagination.size, totalItems, totalPages } };
+          return { data, meta: buildPaginationMeta(pagination, totalItems) };
         });
       }
       

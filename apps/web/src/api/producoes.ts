@@ -40,6 +40,15 @@ export type ProductionsPage = {
   }
 }
 
+export function formatProductionYear(year: number | null) {
+  if (year != null && Number.isInteger(year) && year > 2026) {
+    return 'Ano em análise'
+  }
+  return year != null && Number.isInteger(year) && year >= 1000 && year <= 9999
+    ? year
+    : 'Ano não informado'
+}
+
 type ProducaoAutorResponse = NonNullable<ProducaoResponse['autores']>[number]
 
 type ProducaoPalavraChaveResponse = NonNullable<
@@ -66,10 +75,10 @@ function getProductionsFromResponse(
   return {
     data,
     meta: {
-      page: response.meta?.page ?? 1,
-      size: response.meta?.size ?? data.length,
-      totalItems: response.meta?.totalItems ?? data.length,
-      totalPages: response.meta?.totalPages ?? 1,
+      page: response.meta.page,
+      size: response.meta.size,
+      totalItems: response.meta.totalItems,
+      totalPages: response.meta.totalPages,
     },
   }
 }
@@ -128,18 +137,17 @@ function mapProduction(production: ProducaoResponse): ProductionItem {
   const group = asRecord(productionRecord?.grupo)
   const researchGroup = asRecord(productionRecord?.grupoPesquisa)
   const institution = asRecord(productionRecord?.instituicao)
-  const authors = production.autores
-    ?.map(mapProductionAuthor)
-    .map((author) => author.name)
-    .filter(Boolean)
+  const authors = (production.autores ?? [])
+    .map(mapProductionAuthor)
+    .flatMap((author) => author ? [author.name] : [])
 
   return {
     id: production.id,
-    title: production.titulo ?? 'Produção sem título',
-    authors: authors && authors.length > 0 ? authors : 'Autoria não informada',
+    title: production.titulo,
+    authors: authors.length > 0 ? authors : 'Autoria não informada',
     venue: production.veiculo ?? undefined,
     journalOrConference: production.veiculo ?? undefined,
-    year: production.ano ?? 'Ano não informado',
+    year: formatProductionYear(production.ano),
     qualis: production.qualis ?? undefined,
     type: getProductionTypeLabel(production.tipo),
     openAccess: Boolean(production.url),
@@ -169,14 +177,14 @@ function getKeywordLabel(keyword: ProducaoPalavraChaveResponse) {
   )
 }
 
-function mapProductionAuthor(author: ProducaoAutorResponse): AcademicAuthor {
+function mapProductionAuthor(author: ProducaoAutorResponse): AcademicAuthor | null {
   const authorRecord = asRecord(author)
   const researcher = asRecord(authorRecord?.pesquisador)
   const institution = asRecord(researcher?.instituicao)
   const name =
     getStringField(researcher, 'nome') ??
-    getStringField(authorRecord, 'nome') ??
-    'Autor não informado'
+    getStringField(authorRecord, 'nome')
+  if (!name) return null
 
   return {
     id:
@@ -189,32 +197,13 @@ function mapProductionAuthor(author: ProducaoAutorResponse): AcademicAuthor {
   }
 }
 
-function parseProductionAuthors(production: ProductionItem): AcademicAuthor[] {
-  if (Array.isArray(production.authors)) {
-    return production.authors.map((author) => ({
-      name: author,
-      isExternal: author.toLowerCase().includes('externo'),
-    }))
-  }
-
-  return production.authors
-    .split(';')
-    .flatMap((chunk) => chunk.split('&'))
-    .map((name) => name.trim())
-    .filter(Boolean)
-    .map((name) => ({
-      name,
-      isExternal: name.toLowerCase().includes('externo'),
-    }))
-}
-
 function mapProductionDetail(
   production: ProducaoResponse,
 ): AcademicProductionDetailData {
   const listItem = mapProduction(production)
-  const authors =
-    production.autores?.map(mapProductionAuthor).filter(Boolean) ??
-    parseProductionAuthors(listItem)
+  const authors = (production.autores ?? [])
+    .map(mapProductionAuthor)
+    .filter((author) => author !== null)
 
   return {
     ...listItem,
@@ -261,8 +250,18 @@ function buildProductionsSearchParams(filters: ProductionsFilters) {
     params.set('titulo', filters.titulo.trim())
   }
 
+  if (filters.pesquisadorId) {
+    params.set('pesquisadorId', filters.pesquisadorId)
+  }
+
   if (filters.ano) {
     params.set('ano', String(filters.ano))
+  }
+  if (filters.anoInicio !== undefined) {
+    params.set('anoInicio', String(filters.anoInicio))
+  }
+  if (filters.anoFim !== undefined) {
+    params.set('anoFim', String(filters.anoFim))
   }
 
   if (filters.tipo) {

@@ -15,10 +15,10 @@ interface ProductionsFilterSidebarProps {
   onSelectedTypeChange: (type: ProductionTypeFilter | '') => void
   selectedQualis: string[]
   onToggleQualis: (qualis: string) => void
-  yearFrom: string
-  onYearFromChange: (value: string) => void
-  yearTo: string
-  onYearToChange: (value: string) => void
+  yearFrom?: number
+  yearTo?: number
+  onApplyYears: (from?: number, to?: number) => void
+  yearFormVersion: number
   selectedInstitution: string
   onInstitutionChange: (institution: string) => void
   onResetFilters: () => void
@@ -52,6 +52,7 @@ export const ProductionsFilterSidebar: FC<ProductionsFilterSidebarProps> = (
   props,
 ) => {
   const [isOpen, setIsOpen] = useState(false)
+  const [yearError, setYearError] = useState('')
   const hasActiveFilters =
     Boolean(props.searchQuery) ||
     props.selectedQualis.length > 0 ||
@@ -75,7 +76,10 @@ export const ProductionsFilterSidebar: FC<ProductionsFilterSidebarProps> = (
               type="button"
               variant="ghost"
               size="xs"
-              onClick={props.onResetFilters}
+              onClick={() => {
+                setYearError('')
+                props.onResetFilters()
+              }}
               className="h-auto px-0 text-[11px] text-secondary hover:bg-transparent hover:text-primary"
             >
               <RotateCcw className="h-3 w-3" />
@@ -114,20 +118,35 @@ export const ProductionsFilterSidebar: FC<ProductionsFilterSidebarProps> = (
             </div>
           </div>
 
-          <div>
-            <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+          <form
+            key={`${props.yearFrom}-${props.yearTo}-${props.yearFormVersion}`}
+            onChange={() => setYearError('')}
+            onSubmit={(event) => {
+              event.preventDefault()
+              const values = new FormData(event.currentTarget)
+              const from = Number(values.get('from')) || undefined
+              const to = Number(values.get('to')) || undefined
+              if (from !== undefined && to !== undefined && from > to) {
+                setYearError('O ano inicial deve ser menor ou igual ao ano final.')
+                return
+              }
+              props.onApplyYears(from, to)
+            }}
+          >
+            <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
               Ano de publicação
-            </label>
+            </span>
             <div className="flex items-center space-x-2">
               <Input
                 type="number"
                 variant="filled"
                 size="sm"
                 placeholder="De"
-                value={props.yearFrom}
-                onChange={(event) => props.onYearFromChange(event.target.value)}
-                min="1900"
-                max="2026"
+                aria-label="Ano inicial"
+                name="from"
+                defaultValue={props.yearFrom}
+                min="1000"
+                max="9999"
               />
               <span className="text-xs font-semibold text-muted-foreground">
                 -
@@ -137,13 +156,18 @@ export const ProductionsFilterSidebar: FC<ProductionsFilterSidebarProps> = (
                 variant="filled"
                 size="sm"
                 placeholder="Até"
-                value={props.yearTo}
-                onChange={(event) => props.onYearToChange(event.target.value)}
-                min="1900"
-                max="2026"
+                aria-label="Ano final"
+                name="to"
+                defaultValue={props.yearTo}
+                min="1000"
+                max="9999"
               />
             </div>
-          </div>
+            {yearError && <p role="alert" className="mt-2 text-xs text-red-700">{yearError}</p>}
+            <Button type="submit" variant="outline" size="sm" className="mt-2">
+              Aplicar período
+            </Button>
+          </form>
 
           <Button
             type="button"
@@ -162,7 +186,10 @@ export const ProductionsFilterSidebar: FC<ProductionsFilterSidebarProps> = (
         isOpen={isOpen}
         onClose={() => setIsOpen(false)}
         onApply={() => props.onApplyFilters?.()}
-        onReset={props.onResetFilters}
+        onReset={() => {
+          setYearError('')
+          props.onResetFilters()
+        }}
       >
         <label className="text-xs font-semibold text-primary">
           Tipo de produção

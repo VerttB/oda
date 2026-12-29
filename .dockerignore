@@ -4,9 +4,18 @@ dist
 **/dist
 .git
 .env
+.env.*
+!.env.example
+backups
+audit
+tmp
+output
+docs
 .dockerignore
 **/*.tsbuildinfo
 apps/api/static
 apps/scraper/data
 apps/scraper/storage
+**/.tanstack
+apps/web/public/modelos-oda/*.md
 

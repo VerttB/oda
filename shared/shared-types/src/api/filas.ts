@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const FilaNomeSchema = z.enum(['dgp', 'lattes', 'discovery', 'etl-despacho', 'etl-grupos', 'etl-pesquisadores', 'system-maintenance']);
+export const FilaNomeSchema = z.enum(['dgp', 'dgp-simcc', 'lattes', 'discovery', 'etl-despacho', 'etl-despacho-simcc', 'etl-grupos', 'etl-grupos-simcc', 'etl-pesquisadores', 'system-maintenance']);
 export const WorkerStatusSchema = z.enum(['ATIVO']);
 export const CnpqIdSchema = z.string().trim().regex(/^\d{16}$/, 'O ID deve conter exatamente 16 digitos');
 
@@ -52,7 +52,7 @@ export const DgpJobProgressSchema = z.object({
 });
 
 export const DgpJobResponseSchema = z.object({
-  fila: z.literal('dgp'),
+  fila: z.enum(['dgp', 'dgp-simcc']),
   jobId: z.string(),
   dgpId: z.string(),
   pipelineLogId: z.string().uuid(),
@@ -195,7 +195,7 @@ export const EtlGroupJobProgressSchema = z.object({
 });
 
 export const EtlGroupJobResponseSchema = z.object({
-  fila: z.literal('etl-grupos'),
+  fila: z.enum(['etl-grupos', 'etl-grupos-simcc']),
   jobId: z.string(),
   dgpId: z.string(),
   arquivoJson: z.string(),
@@ -271,7 +271,7 @@ export const EnfileirarEtlRequestSchema = z.object({
 });
 
 export const EnfileirarEtlResponseSchema = z.object({
-  fila: z.literal('etl-despacho'),
+  fila: z.enum(['etl-despacho', 'etl-despacho-simcc']),
   jobId: z.string(),
   requestId: z.string().uuid(),
   estado: z.string(),
@@ -279,16 +279,21 @@ export const EnfileirarEtlResponseSchema = z.object({
 });
 
 export const EtlDispatchJobProgressSchema = z.object({
-  etapa: z.enum(['INICIANDO', 'LENDO_ARQUIVOS', 'CRIANDO_LOTE', 'PUBLICANDO', 'CONCLUIDO']),
+  etapa: z.enum(['INICIANDO', 'LENDO_ARQUIVOS', 'CRIANDO_LOTE', 'PUBLICANDO', 'LIMPANDO_VERSOES', 'CONCLUIDO']),
   percentual: z.number().int().min(0).max(100),
   progressoEm: z.iso.datetime(),
 });
 
 export const EtlDispatchJobResponseSchema = z.object({
-  fila: z.literal('etl-despacho'),
+  fila: z.enum(['etl-despacho', 'etl-despacho-simcc']),
   jobId: z.string(),
   requestId: z.string().uuid(),
   tipo: z.enum(['TODOS', 'GRUPOS', 'PESQUISADORES']),
+  operacao: z.literal('LIMPEZA_VERSOES').optional(),
+  resultadoRetencao: z.object({
+    scope: z.enum(['default', 'simcc']), apply: z.boolean(), arquivos: z.number().int().nonnegative(),
+    bytes: z.number().int().nonnegative(), removidos: z.number().int().nonnegative(),
+  }).optional(),
   ids: z.array(CnpqIdSchema),
   escopo: z.enum(['default', 'simcc']),
   pipelineLogId: z.string().uuid().nullable(),
@@ -395,6 +400,9 @@ export const SystemMaintenanceJobNameSchema = z.enum([
   'refresh-materialized-view',
   'cleanup-old-logs',
   'reconcile-stuck-queues',
+  'enqueue-etl',
+  'enqueue-dgp-scraper',
+  'enqueue-lattes-scraper',
 ]);
 
 export const EnfileirarBackupDbRequestSchema = z.object({
@@ -446,6 +454,43 @@ export const EnfileirarReconcileStuckQueuesResponseSchema = z.object({
   duplicado: z.boolean(),
 });
 
+export const EnfileirarEnqueueEtlRequestSchema = z.object({
+  tipo: z.enum(['TODOS', 'GRUPOS', 'PESQUISADORES']).default('TODOS'),
+  escopo: z.enum(['default', 'simcc']).default('default'),
+});
+
+export const EnfileirarEnqueueEtlResponseSchema = z.object({
+  fila: z.literal('system-maintenance'),
+  jobId: z.string(),
+  jobName: z.literal('enqueue-etl'),
+  status: z.string(),
+  duplicado: z.boolean(),
+});
+
+export const EnfileirarEnqueueDgpScraperRequestSchema = z.object({
+  scope: z.enum(['default', 'simcc']).default('default'),
+});
+
+export const EnfileirarEnqueueDgpScraperResponseSchema = z.object({
+  fila: z.literal('system-maintenance'),
+  jobId: z.string(),
+  jobName: z.literal('enqueue-dgp-scraper'),
+  status: z.string(),
+  duplicado: z.boolean(),
+});
+
+export const EnfileirarEnqueueLattesScraperRequestSchema = z.object({
+  lattesId: CnpqIdSchema.optional(),
+});
+
+export const EnfileirarEnqueueLattesScraperResponseSchema = z.object({
+  fila: z.literal('system-maintenance'),
+  jobId: z.string(),
+  jobName: z.literal('enqueue-lattes-scraper'),
+  status: z.string(),
+  duplicado: z.boolean(),
+});
+
 export const SystemMaintenanceJobStatusSchema = z.object({
   fila: z.literal('system-maintenance'),
   jobId: z.string(),
@@ -473,5 +518,11 @@ export type EnfileirarCleanupLogsRequest = z.infer<typeof EnfileirarCleanupLogsR
 export type EnfileirarCleanupLogsResponse = z.infer<typeof EnfileirarCleanupLogsResponseSchema>;
 export type EnfileirarReconcileStuckQueuesRequest = z.infer<typeof EnfileirarReconcileStuckQueuesRequestSchema>;
 export type EnfileirarReconcileStuckQueuesResponse = z.infer<typeof EnfileirarReconcileStuckQueuesResponseSchema>;
+export type EnfileirarEnqueueEtlRequest = z.infer<typeof EnfileirarEnqueueEtlRequestSchema>;
+export type EnfileirarEnqueueEtlResponse = z.infer<typeof EnfileirarEnqueueEtlResponseSchema>;
+export type EnfileirarEnqueueDgpScraperRequest = z.infer<typeof EnfileirarEnqueueDgpScraperRequestSchema>;
+export type EnfileirarEnqueueDgpScraperResponse = z.infer<typeof EnfileirarEnqueueDgpScraperResponseSchema>;
+export type EnfileirarEnqueueLattesScraperRequest = z.infer<typeof EnfileirarEnqueueLattesScraperRequestSchema>;
+export type EnfileirarEnqueueLattesScraperResponse = z.infer<typeof EnfileirarEnqueueLattesScraperResponseSchema>;
 export type SystemMaintenanceJobStatus = z.infer<typeof SystemMaintenanceJobStatusSchema>;
 export type SystemMaintenanceJobsAtivosResponse = z.infer<typeof SystemMaintenanceJobsAtivosResponseSchema>;

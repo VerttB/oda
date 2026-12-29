@@ -18,7 +18,10 @@
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
-    "test:e2e": "jest --config ./test/jest-e2e.json"
+    "test:e2e": "jest --config ./test/jest-e2e.json",
+    "test:producoes:postgres": "node test/producoes-postgres.integration.cjs",
+    "test:versioning": "node --test test/api-versioning.integration.cjs",
+    "test:consistency-auth": "node --test test/consistency-auth.integration.cjs"
   },
   "dependencies": {
     "@keyv/redis": "^5.1.6",
@@ -36,6 +39,7 @@
     "@oda/database": "workspace:*",
     "@oda/queue": "workspace:*",
     "@oda/shared-types": "workspace:*",
+    "@oda/storage": "workspace:*",
     "@prisma/adapter-pg": "^7.8.0",
     "cache-manager": "^7.2.8",
     "class-transformer": "^0.5.1",

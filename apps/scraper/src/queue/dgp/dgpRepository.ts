@@ -1,9 +1,10 @@
+import { assertPipelineFence, claimPipelineFence, type PipelineFence } from '@oda/database';
 import { randomUUID } from 'node:crypto';
 import {
     FilaExtracaoStatus, ModuloSistema, ModoExecucao, PipelineEtapa, Prisma,
     PrismaClient, StatusItemLog, StatusSessao, TipoEntidadeLog, TipoErroColeta,
 } from '@oda/database';
-import { DataScope, QUEUE_NAMES, ScrapeDgpGroupJob, ScrapeDgpGroupResult, validateScrapeDgpGroupJob } from '@oda/queue';
+import { collectionFileName, DataScope, normalizeDataScope, scopedQueueName, QUEUE_NAMES, ScrapeDgpGroupJob, ScrapeDgpGroupResult, validateScrapeDgpGroupJob } from '@oda/queue';
 
 export type DgpBatch = { id: string; jobs: ScrapeDgpGroupJob[]; published: boolean };
 type BatchMetadata = {
@@ -16,7 +17,7 @@ type BatchMetadata = {
 
 function metadata(value: Prisma.JsonValue): BatchMetadata {
     const data = value as unknown as BatchMetadata;
-    if (!data || data.queue !== QUEUE_NAMES.DGP_SCRAPER || !Array.isArray(data.jobs)) {
+    if (!data || (data.queue !== QUEUE_NAMES.DGP_SCRAPER && data.queue !== QUEUE_NAMES.DGP_SCRAPER_SIMCC) || !Array.isArray(data.jobs)) {
         throw new Error('Pipeline nao pertence a fila BullMQ DGP.');
     }
     data.jobs.forEach(validateScrapeDgpGroupJob);
@@ -24,9 +25,9 @@ function metadata(value: Prisma.JsonValue): BatchMetadata {
 }
 
 export class DgpQueueRepository {
-    constructor(private readonly prisma: PrismaClient) {}
+    constructor(private readonly prisma: PrismaClient, readonly scope: DataScope = 'default') {}
 
-    async createBatch(dgpIds: string[], scope: DataScope = 'default'): Promise<DgpBatch> {
+    async createBatch(dgpIds: string[], scope: DataScope = this.scope): Promise<DgpBatch> {
         const id = randomUUID();
         const jobs = [...new Set(dgpIds)].map(dgpId => ({
             version: 1 as const, dgpId, requestedAt: new Date().toISOString(),
@@ -36,7 +37,7 @@ export class DgpQueueRepository {
         await this.prisma.pipelineLog.create({ data: {
             id, modulo: ModuloSistema.SCRAPER, modoExecucao: ModoExecucao.APENAS_DGP,
             dgpId: jobs.length === 1 ? jobs[0].dgpId : null,
-            metadata: { queue: QUEUE_NAMES.DGP_SCRAPER, scope, jobs, published: false, resultados: {}, itensFila: jobs.length },
+            metadata: { queue: scopedQueueName(QUEUE_NAMES.DGP_SCRAPER, scope), scope, jobs, published: false, resultados: {}, itensFila: jobs.length },
         } });
         return { id, jobs, published: false };
     }
@@ -45,13 +46,15 @@ export class DgpQueueRepository {
         let cursor: string | undefined;
         for (;;) {
             const rows = await this.prisma.pipelineLog.findMany({
-                where: { status: StatusSessao.EMANDAMENTO, metadata: { path: ['queue'], equals: QUEUE_NAMES.DGP_SCRAPER } },
+                where: { status: StatusSessao.EMANDAMENTO, OR: [QUEUE_NAMES.DGP_SCRAPER, QUEUE_NAMES.DGP_SCRAPER_SIMCC]
+                    .map(queue => ({ metadata: { path: ['queue'], equals: queue } })) },
                 orderBy: { id: 'asc' }, take: 50,
                 ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
             });
             if (!rows.length) return;
             for (const row of rows) {
                 const data = metadata(row.metadata!);
+                if (normalizeDataScope((data.scope as DataScope | undefined) ?? data.jobs[0]?.scope) !== this.scope) continue;
                 yield { id: row.id, jobs: data.jobs, published: data.published };
             }
             cursor = rows[rows.length - 1].id;
@@ -104,28 +107,55 @@ export class DgpQueueRepository {
         });
     }
 
-    async begin(data: ScrapeDgpGroupJob): Promise<ScrapeDgpGroupResult | null> {
+    async begin(data: ScrapeDgpGroupJob, assertActive: () => void = () => {}): Promise<{ cached: ScrapeDgpGroupResult; fence: null } | { cached: null; fence: PipelineFence }> {
         return this.locked(data.pipelineLogId, async (tx, meta) => {
+            assertActive();
             if (!meta.jobs.some(job => job.pipelineItemId === data.pipelineItemId && job.dgpId === data.dgpId)) {
                 throw new Error('Job nao consta no lote informado.');
             }
             const item = await tx.pipelineLogItem.findUnique({ where: { id: data.pipelineItemId } });
-            if (item?.status === StatusItemLog.SUCESSO) return meta.resultados[data.pipelineItemId];
+            if (item?.status === StatusItemLog.SUCESSO) return { cached: meta.resultados[data.pipelineItemId], fence: null };
             if (item) throw new Error('Job ja possui resultado definitivo. Publique uma nova execucao.');
+            const fence = await claimPipelineFence(tx, `scraper:dgp:${data.dgpId}`, data.pipelineLogId, data.pipelineItemId);
+            assertActive();
             const row = await tx.filaExtracaoGrupo.findUniqueOrThrow({ where: { dgpId: data.dgpId } });
             await tx.filaExtracaoGrupo.update({ where: { dgpId: data.dgpId }, data: {
                 status: FilaExtracaoStatus.PROCESSANDO,
                 processamentoIniciadoEm: row.processamentoIniciadoEm || new Date(),
                 tentativas: { increment: 1 }, ultimoErroId: null, ultimoErroEm: null,
             } });
-            return null;
+            return { cached: null, fence };
         });
     }
 
-    async settle(data: ScrapeDgpGroupJob, result: ScrapeDgpGroupResult | null, error?: string, attempts = 0) {
+    async publishCollection<T>(data: ScrapeDgpGroupJob, fence: PipelineFence, publish: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+        this.assertOwner(data, fence);
+        return this.prisma.$transaction(async tx => {
+            await assertPipelineFence(tx, fence);
+            return publish(tx);
+        }, { maxWait: 15000, timeout: 15000 });
+    }
+
+    private assertOwner(data: ScrapeDgpGroupJob, fence: PipelineFence) {
+        if (fence.key !== `scraper:dgp:${data.dgpId}` || fence.pipelineId !== data.pipelineLogId || fence.itemId !== data.pipelineItemId) {
+            throw new Error('Posse não corresponde ao job DGP.');
+        }
+    }
+
+    async settle(data: ScrapeDgpGroupJob, result: ScrapeDgpGroupResult | null, error?: string, attempts = 0, fence?: PipelineFence) {
+        if (result && !fence) throw new Error('Resultado DGP exige controle de posse.');
+        if (fence) this.assertOwner(data, fence);
+        if (result && fence && result.arquivoJson !== collectionFileName(data.dgpId, fence.generation)) {
+            throw new Error('Arquivo DGP não corresponde à versão reservada.');
+        }
         await this.locked(data.pipelineLogId, async (tx, meta) => {
+            if (fence) await assertPipelineFence(tx, fence);
             const previous = await tx.pipelineLogItem.findUnique({ where: { id: data.pipelineItemId } });
             if (previous) return;
+            const owners = !fence ? await tx.$queryRaw<Array<{ pipeline_item_id: string }>>`
+                SELECT pipeline_item_id FROM pipeline_fence WHERE chave = ${`scraper:dgp:${data.dgpId}`} FOR UPDATE
+            ` : [];
+            const replaced = owners?.length > 0 && owners[0].pipeline_item_id !== data.pipelineItemId;
             const row = await tx.filaExtracaoGrupo.findUniqueOrThrow({ where: { dgpId: data.dgpId } });
             const now = new Date();
             await tx.pipelineLogItem.create({ data: {
@@ -137,10 +167,12 @@ export class DgpQueueRepository {
                 detalhesErro: result ? null : JSON.stringify({ attempts, jobId: `dgp-${data.dgpId}` }),
                 tempoMs: Math.min(now.getTime() - (row.processamentoIniciadoEm?.getTime() || now.getTime()), 2147483647),
             } });
-            await tx.filaExtracaoGrupo.update({ where: { dgpId: data.dgpId }, data: {
+            if (!replaced) await tx.filaExtracaoGrupo.update({ where: { dgpId: data.dgpId }, data: {
                 status: result ? FilaExtracaoStatus.CONCLUIDO : FilaExtracaoStatus.ERRO,
                 processamentoIniciadoEm: null, ultimoErroId: result ? null : data.pipelineItemId,
                 ultimoErroEm: result ? null : now,
+                ...(result && fence ? (normalizeDataScope(data.scope) === 'simcc'
+                    ? { versaoColetaSimcc: fence.generation } : { versaoColeta: fence.generation }) : {}),
             } });
             if (result) meta.resultados[data.pipelineItemId] = result;
             await this.refresh(tx, data.pipelineLogId, meta);

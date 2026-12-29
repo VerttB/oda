@@ -1,38 +1,28 @@
 import { API_BASE_URL } from '#/api/config'
-import type { MetricasGeraisResponse } from '@oda/shared-types'
+import type {
+  MetricasGruposPesquisaResponse,
+  MetricasInstituicoesResponse,
+  MetricasPesquisadoresResponse,
+  MetricasProducoesResponse,
+} from '@oda/shared-types'
 
-export const generalMetricsQueryKey = ['general-metrics'] as const
-
-export type GeneralMetrics = {
-  totalResearchers: number
-  totalResearchGroups: number
-  totalProductions: number
-  totalInstitutions: number
-  productionCoverage: {
-    doi: number
-    abstract: number
-    url: number
-  }
+type MetricsByEntity = {
+  pesquisadores: MetricasPesquisadoresResponse
+  'grupos-pesquisa': MetricasGruposPesquisaResponse
+  producoes: MetricasProducoesResponse
+  instituicoes: MetricasInstituicoesResponse
 }
 
-export async function getGeneralMetrics(): Promise<GeneralMetrics> {
-  const response = await fetch(`${API_BASE_URL}/metricas`)
-
-  if (!response.ok) {
-    throw new Error(`Erro ${response.status} ao carregar métricas da API`)
-  }
-
-  const metrics = (await response.json()) as MetricasGeraisResponse
-
+export function metricsQuery<K extends keyof MetricsByEntity>(entity: K) {
   return {
-    totalResearchers: metrics.pesquisadores.totalPesquisadores,
-    totalResearchGroups: metrics.gruposDePesquisa.total,
-    totalProductions: metrics.producoes.total,
-    totalInstitutions: metrics.instituicoes.total,
-    productionCoverage: {
-      doi: metrics.producoes.cobertura.doiPercentual,
-      abstract: metrics.producoes.cobertura.resumoPercentual,
-      url: metrics.producoes.cobertura.urlPercentual,
+    queryKey: ['metricas', entity] as const,
+    queryFn: async (): Promise<MetricsByEntity[K]> => {
+      const response = await fetch(`${API_BASE_URL}/metricas/${entity}`)
+      if (!response.ok)
+        throw new Error(`Não foi possível carregar as métricas de ${entity}.`)
+      return response.json() as Promise<MetricsByEntity[K]>
     },
+    staleTime: 5 * 60 * 1000,
+    retry: 1,
   }
 }

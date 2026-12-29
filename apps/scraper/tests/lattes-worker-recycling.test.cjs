@@ -41,6 +41,8 @@ replace('@oda/queue', {
     QUEUE_NAMES: { LATTES_SCRAPER: 'lattes-test' },
     LATTES_QUEUE_SETTINGS: { concurrency: 1, maxJobsPerProcess: 3, reconcileIntervalMs: 30000 },
     createQueueConnection: () => ({}),
+    observeWorkerLocks: () => {},
+    cancelJobsOnLockLoss: () => {},
 });
 replace('../src/queue/lattes/lattesDispatch', {
     reconcileLattesQueue: async () => { state.reconciliations++; },

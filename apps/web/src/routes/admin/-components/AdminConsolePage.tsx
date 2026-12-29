@@ -1,14 +1,11 @@
 import { useState } from 'react'
 import type { AdminSubTab } from '../../../types'
 import { AdminApiRoutesView } from './AdminApiRoutesView'
-import { AdminCommandConsoleView } from './AdminCommandConsoleView'
-import { AdminDashboardView } from './AdminDashboardView'
 import { AdminQueuesView } from './AdminQueuesView'
 import { AdminResearchersView } from './AdminResearchersView'
-import { AdminScraperLogsView } from './AdminScraperLogsView'
 import { AdminSidebar } from './AdminSidebar'
-import { AdminSystemLogsView } from './AdminSystemLogsView'
 import { AdminTopAppBar } from './AdminTopAppBar'
+import { AdminPipelineView } from './AdminPipelineView'
 
 interface Props {
   onExitAdmin: () => void
@@ -51,9 +48,9 @@ export function AdminConsolePage({
         />
         <main className="flex-1 overflow-y-auto bg-[#f4faff]">
           {activeSubTab === 'dashboard' && (
-            <AdminDashboardView
-              onNavigateSubTab={selectSubTab}
+            <AdminPipelineView
               onToast={onToast}
+              searchQuery={searchQuery}
             />
           )}
           {activeSubTab === 'queues' && <AdminQueuesView onToast={onToast} />}
@@ -69,16 +66,28 @@ export function AdminConsolePage({
             <AdminResearchersView onToast={onToast} searchQuery={searchQuery} />
           )}
           {activeSubTab === 'logs' && (
-            <AdminSystemLogsView onToast={onToast} searchQuery={searchQuery} />
+            <AdminPipelineView onToast={onToast} searchQuery={searchQuery} />
           )}
           {activeSubTab === 'console' && (
-            <AdminCommandConsoleView
-              onToast={onToast}
-              searchQuery={searchQuery}
-            />
+            <section className="mx-auto max-w-[1400px] p-4 md:p-8">
+              <div className="rounded-lg border bg-white p-6">
+                <h1 className="text-2xl font-semibold">Console de comandos indisponível</h1>
+                <p className="mt-3 text-sm text-slate-600">
+                  A execução de comandos e a leitura de logs dos contêineres ainda não estão conectadas.
+                  Para acompanhar ou iniciar tarefas disponíveis, utilize a aba de filas.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => selectSubTab('queues')}
+                  className="mt-4 rounded border px-3 py-2 text-sm"
+                >
+                  Abrir filas
+                </button>
+              </div>
+            </section>
           )}
           {activeSubTab === 'scraper' && (
-            <AdminScraperLogsView onToast={onToast} searchQuery={searchQuery} />
+            <AdminPipelineView onToast={onToast} searchQuery={searchQuery} />
           )}
         </main>
       </div>

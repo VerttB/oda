@@ -6,21 +6,12 @@ import { UpdateProducoeDto } from './dto/update-producoe.dto';
 import { FindAllProducoesDto } from './dto/find-all-producoes.dto';
 import { Prisma } from '@oda/database';
 import { LangchainGatewayService } from '../langchain/langchain.service';
-import { findIdsByAccentInsensitiveText } from '@/common/database/accent-insensitive-search';
+import { validateSearchQuery, withoutSearchControls } from '@/common/search/semantic-query';
+import { findFullTextProductions } from './search/full-text-search';
+import { getPagination, buildPaginationMeta } from '@oda/shared-types';
+import { producaoAutores } from './producao-autores';
 
-const PRODUCOES_LIST_CACHE_KEY = 'producoes:list:v2';
-
-const getPagination = (query?: { page?: number; size?: number }) => {
-  const page = query?.page ?? 1;
-  const size = query?.size ?? 30;
-
-  return {
-    page,
-    size,
-    skip: (page - 1) * size,
-    take: size === 0 ? undefined : size,
-  };
-};
+const PRODUCOES_LIST_CACHE_KEY = 'producoes:list:v3';
 
 @Injectable()
 export class ProducoesService {
@@ -73,22 +64,30 @@ export class ProducoesService {
   }
 
   async findAll(query?: FindAllProducoesDto) {
+    if (query && query.modoBusca !== 'semantica' && (query.q || query.titulo)) {
+      query = {
+        ...query,
+        q: query.q ?? query.titulo,
+        titulo: query.q ? query.titulo : undefined,
+        modoBusca: 'textual',
+      };
+    }
+    validateSearchQuery(query);
+    if (query?.q && query.modoBusca === 'textual') return findFullTextProductions(this.prismaService, query);
     const where: Prisma.ProducaoWhereInput = {};
     const pagination = getPagination(query);
-    const orderBy = [
-      { [query?.ordenarPor ?? 'titulo']: query?.ordem ?? 'asc' },
-      { id: 'asc' as const },
-    ] as Prisma.ProducaoOrderByWithRelationInput[];
+    const sort = query?.ordem ?? 'asc';
+    const orderBy: Prisma.ProducaoOrderByWithRelationInput[] = [
+      query?.ordenarPor === 'ano'
+        ? { ano: { sort, nulls: 'last' } }
+        : { [query?.ordenarPor ?? 'titulo']: sort },
+      { id: 'asc' },
+    ];
     const hasCustomOrdering = Boolean(query?.ordenarPor || query?.ordem);
 
     if (query) {
-      if (query.titulo) {
-        where.id = {
-          in: await findIdsByAccentInsensitiveText(this.prismaService, 'producao', query.titulo),
-        };
-      }
-      if (query.ano) {
-        where.ano = query.ano;
+      if (query.ano !== undefined || query.anoInicio !== undefined || query.anoFim !== undefined) {
+        where.ano = { equals: query.ano, gte: query.anoInicio, lte: query.anoFim };
       }
       if (query.tipo) {
         where.tipo = query.tipo;
@@ -121,20 +120,41 @@ export class ProducoesService {
       }
     }
 
-    if (Object.keys(where).length > 0 || pagination.page > 1 || pagination.size !== 30 || hasCustomOrdering) {
+    if (query?.modoBusca === 'semantica') {
+      const { results, totalItems } = await this.langchainService.semanticSearch(
+        query.q!, 'PRODUCAO', pagination.size, pagination.skip,
+        withoutSearchControls(query as unknown as Record<string, unknown>),
+      );
+      const ids = results.map(result => result.sourceId);
+      const producoes = ids.length === 0 ? [] : await this.prismaService.producao.findMany({
+        where: { id: { in: ids } },
+        include: { autores: producaoAutores },
+        omit: { criadoEm: true, atualizadoEm: true },
+      });
+      const producoesPorId = new Map(producoes.map(producao => [producao.id, producao]));
+
+      return {
+        data: ids.flatMap(id => {
+          const producao = producoesPorId.get(id);
+          return producao ? [producao] : [];
+        }),
+        meta: buildPaginationMeta(pagination, totalItems),
+      };
+    }
+
+    if (Object.keys(where).length > 0 || !pagination.isDefault || hasCustomOrdering) {
       const [data, totalItems] = await Promise.all([
         this.prismaService.producao.findMany({
           where,
           skip: pagination.skip,
           take: pagination.take,
           orderBy,
+          include: { autores: producaoAutores },
           omit: { criadoEm: true, atualizadoEm: true },
         }),
         this.prismaService.producao.count({ where }),
       ]);
-      const totalPages = pagination.size === 0 ? 1 : Math.ceil(totalItems / pagination.size);
-
-      return { data, meta: { page: pagination.page, size: pagination.size, totalItems, totalPages } };
+      return { data, meta: buildPaginationMeta(pagination, totalItems) };
     }
 
     return this.cacheManager.wrap(PRODUCOES_LIST_CACHE_KEY, async () => {
@@ -143,49 +163,20 @@ export class ProducoesService {
           skip: pagination.skip,
           take: pagination.take,
           orderBy,
+          include: { autores: producaoAutores },
           omit: { criadoEm: true, atualizadoEm: true },
         }),
         this.prismaService.producao.count(),
       ]);
-      const totalPages = pagination.size === 0 ? 1 : Math.ceil(totalItems / pagination.size);
-
-      return { data, meta: { page: pagination.page, size: pagination.size, totalItems, totalPages } };
+      return { data, meta: buildPaginationMeta(pagination, totalItems) };
     });
-  }
-
-  async buscaSemantica(query: string, page?: number, size?: number) {
-    const pageNum = page ? Number(page) : 1;
-    const sizeNum = size ? Number(size) : 30;
-    const offset = (pageNum - 1) * sizeNum;
-
-    const { results, totalItems } = await this.langchainService.semanticSearch(query, 'PRODUCAO', sizeNum, offset);
-    const ids = results.map(r => r.sourceId);
-
-    if (ids.length === 0) {
-      return { data: [], meta: { page: pageNum, size: sizeNum, totalItems: 0, totalPages: 0 } };
-    }
-
-    const artigos = await this.prismaService.producao.findMany({
-      where: { id: { in: ids } },
-      include: {
-        autores: { include: { pesquisador: true } }
-      }
-    });
-
-    const data = ids.flatMap(id => {
-      const artigo = artigos.find(a => a.id === id);
-      return artigo ? [artigo] : [];
-    });
-    const totalPages = Math.ceil(totalItems / sizeNum);
-
-    return { data, meta: { page: pageNum, size: sizeNum, totalItems, totalPages } };
   }
 
   async findOne(id: string) {
     return await this.prismaService.producao.findUniqueOrThrow({
       where: { id },
       include: {
-        autores: true,
+        autores: producaoAutores,
         palavrasChave: true,
       },
     });
@@ -254,6 +245,12 @@ export class ProducoesService {
       await tx.producaoPalavraChave.deleteMany({
         where: { producaoId: id },
       });
+
+      // A exclusão explícita da produção também encerra seus dados derivados.
+      // As áreas referenciam as execuções, portanto são removidas primeiro.
+      await tx.producaoAreaConhecimento.deleteMany({ where: { producaoId: id } });
+      await tx.producaoOpenAlexArea.deleteMany({ where: { producaoId: id } });
+      await tx.execucaoEnriquecimentoProducao.deleteMany({ where: { producaoId: id } });
 
       return await tx.producao.delete({ where: { id } });
     });

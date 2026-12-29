@@ -4,23 +4,24 @@ import { PrismaService } from '@/prisma/prisma.service';
 import { CreateInstituicaoDto } from './dto/create-instituicao.dto';
 import { UpdateInstituicaoDto } from './dto/update-instituicao.dto';
 import { FindAllInstituicaoDto } from './dto/find-all-instituicao.dto';
-import { Prisma } from '@oda/database';
-import { InstituicaoResponseSchema } from '@oda/shared-types';
-import { findIdsByAccentInsensitiveText } from '@/common/database/accent-insensitive-search';
+import { CIMATEC_UNIDADE_SQL, Prisma, SIMCC_LISTA_INSTITUICOES_WHERE, simccInstituicaoSql } from '@oda/database';
+import { InstituicaoResponseSchema, getPagination, buildPaginationMeta } from '@oda/shared-types';
+import { searchNamePage } from '@/common/search/name-page';
 
-const INSTITUICOES_LIST_CACHE_KEY = 'instituicoes:list:v3';
+const INSTITUICOES_LIST_CACHE_KEY = 'instituicoes:list:v4';
+const nameSortColumns = { nome: Prisma.sql`i.nome`, sigla: Prisma.sql`i.sigla` };
+const simccListFilter = simccInstituicaoSql(Prisma.sql`EXISTS (
+  SELECT 1 FROM public.grupo_pesquisa_instituicao gpi
+  WHERE gpi.instituicao_id = i.id AND gpi.tipo_relacao = 'sede' AND ${CIMATEC_UNIDADE_SQL}
+)`);
 
-const getPagination = (query?: { page?: number; size?: number }) => {
-  const page = query?.page ?? 1;
-  const size = query?.size ?? 30;
-
-  return {
-    page,
-    size,
-    skip: (page - 1) * size,
-    take: size === 0 ? undefined : size,
-  };
-};
+const instituicaoListaSelect = {
+  id: true,
+  nome: true,
+  sigla: true,
+  imageUrl: true,
+  estado: { select: { id: true, nome: true, sigla: true, regiao: true } },
+} satisfies Prisma.InstituicaoSelect;
 
 const instituicaoInclude = {
   estado: true,
@@ -78,7 +79,30 @@ export class InstituicaoService {
   }
 
   async findAll(query?: FindAllInstituicaoDto) {
-    const where: Prisma.InstituicaoWhereInput = {};
+    return this.list(query);
+  }
+
+  async findSimcc(query?: FindAllInstituicaoDto) {
+    return this.list(query, true);
+  }
+
+  private async list(query?: FindAllInstituicaoDto, simcc = false) {
+    if (query?.nome) {
+      const filters: Prisma.Sql[] = simcc ? [simccListFilter] : [];
+      if (query.estadoId) filters.push(Prisma.sql`i.estado_id = ${query.estadoId}`);
+      if (query.uf) filters.push(Prisma.sql`EXISTS (
+        SELECT 1 FROM public.estado e WHERE e.id = i.estado_id AND lower(e.sigla) = lower(${query.uf})
+      )`);
+      return searchNamePage(this.prismaService, query, query.nome, {
+        from: Prisma.sql`public.instituicao i`, id: Prisma.sql`i.id`,
+        name: Prisma.sql`concat_ws(' ', i.nome, i.sigla)`,
+        orderBy: nameSortColumns[query.ordenarPor ?? 'nome'], filters,
+      }, (tx, ids) => tx.instituicao.findMany({
+        where: { id: { in: ids } }, select: instituicaoListaSelect,
+      }));
+    }
+
+    const where: Prisma.InstituicaoWhereInput = simcc ? { ...SIMCC_LISTA_INSTITUICOES_WHERE } : {};
     const pagination = getPagination(query);
     const orderBy = [
       { [query?.ordenarPor ?? 'nome']: query?.ordem ?? 'asc' },
@@ -86,46 +110,25 @@ export class InstituicaoService {
     ] as Prisma.InstituicaoOrderByWithRelationInput[];
     const hasCustomOrdering = Boolean(query?.ordenarPor || query?.ordem);
 
-    if (query?.nome) {
-      where.id = {
-        in: await findIdsByAccentInsensitiveText(this.prismaService, 'instituicao', query.nome),
-      };
-    }
     if (query?.estadoId) where.estadoId = query.estadoId;
     if (query?.uf) where.estado = { sigla: { equals: query.uf, mode: 'insensitive' } };
 
-    if (Object.keys(where).length > 0 || pagination.page > 1 || pagination.size !== 30 || hasCustomOrdering) {
+    const loadPage = async () => {
       const [data, totalItems] = await Promise.all([
         this.prismaService.instituicao.findMany({
           where,
           skip: pagination.skip,
           take: pagination.take,
           orderBy,
-          include: instituicaoInclude,
-          omit: { criadoEm: true, atualizadoEm: true },
+          select: instituicaoListaSelect,
         }),
         this.prismaService.instituicao.count({ where }),
       ]);
-      const totalPages = pagination.size === 0 ? 1 : Math.ceil(totalItems / pagination.size);
+      return { data, meta: buildPaginationMeta(pagination, totalItems) };
+    };
 
-      return { data: data.map(toInstituicaoResponse), meta: { page: pagination.page, size: pagination.size, totalItems, totalPages } };
-    }
-
-    return this.cacheManager.wrap(INSTITUICOES_LIST_CACHE_KEY, async () => {
-      const [data, totalItems] = await Promise.all([
-        this.prismaService.instituicao.findMany({
-          skip: pagination.skip,
-          take: pagination.take,
-          orderBy,
-          include: instituicaoInclude,
-          omit: { criadoEm: true, atualizadoEm: true },
-        }),
-        this.prismaService.instituicao.count(),
-      ]);
-      const totalPages = pagination.size === 0 ? 1 : Math.ceil(totalItems / pagination.size);
-
-      return { data: data.map(toInstituicaoResponse), meta: { page: pagination.page, size: pagination.size, totalItems, totalPages } };
-    });
+    if (Object.keys(where).length > 0 || !pagination.isDefault || hasCustomOrdering) return loadPage();
+    return this.cacheManager.wrap(INSTITUICOES_LIST_CACHE_KEY, loadPage);
   }
 
   async findOne(id: string) {

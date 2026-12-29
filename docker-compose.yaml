@@ -1,8 +1,13 @@
+x-worker-environment: &worker-environment
+  DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}}
+  REDIS_URL: ${DOCKER_REDIS_URL:-redis://redis:6379/0}
+
 x-system-worker: &system-worker
   image: oda-system-worker:local
   build:
     context: .
     dockerfile: apps/system-worker/Dockerfile
+    network: ${DOCKER_BUILD_NETWORK:-default}
   restart: unless-stopped
   init: true
   env_file:
@@ -25,26 +30,38 @@ x-scraper-worker: &scraper-worker
   build:
     context: .
     dockerfile: apps/scraper/Dockerfile
+    network: ${DOCKER_BUILD_NETWORK:-default}
   restart: unless-stopped
   init: true
   env_file:
     - .env
-  environment:
-    DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-    REDIS_URL: redis://redis:6379/0
+  environment: *worker-environment
   volumes:
     - ./apps/scraper/data:/app/apps/scraper/data
     - ./apps/api/static:/app/apps/api/static
   shm_size: 1gb
   stop_grace_period: 5m
-  depends_on:
-    postgres:
-      condition: service_started
-    redis:
-      condition: service_healthy
+
+x-etl-worker: &etl-worker
+  image: oda-etl:local
+  build:
+    context: .
+    dockerfile: apps/etl/Dockerfile
+    network: ${DOCKER_BUILD_NETWORK:-default}
+  restart: unless-stopped
+  init: true
+  env_file:
+    - .env
+  volumes:
+    - ./apps/scraper/data:/data
+  environment:
+    <<: *worker-environment
+    SCRAPER_DATA_DIR: /data
+  stop_grace_period: 5m
 
 services:
   postgres:
+    profiles: ["core"]
     image: pgvector/pgvector:pg18-trixie
     container_name: oda_postgres
     restart: always
@@ -55,11 +72,15 @@ services:
       TZ: America/Sao_Paulo
       PGTZ: America/Sao_Paulo
     ports:
-      - "5433:5432"
+      - "${POSTGRES_BIND_IP:-127.0.0.1}:5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql
+    networks:
+      - default
+      - maria_IA
 
   redis:
+    profiles: ["core"]
     image: redis:7-alpine
     container_name: oda_redis
     restart: always
@@ -90,12 +111,28 @@ services:
     volumes:
       - redis_data:/data
     ports:
-      - "127.0.0.1:6379:6379"
+      - "${REDIS_BIND_IP:-127.0.0.1}:6379:6379"
 
-  api:
+  # Tarefa manual: docker compose run --rm migrate [status|deploy].
+  # O PostgreSQL do profile core deve estar em execucao antes deste comando.
+  migrate:
+    profiles: ["tools"]
+    image: oda-migrate:local
     build:
       context: .
       dockerfile: apps/api/Dockerfile
+      target: migrate
+      network: ${DOCKER_BUILD_NETWORK:-default}
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+
+  api:
+    profiles: ["core"]
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      network: ${DOCKER_BUILD_NETWORK:-default}
     container_name: oda_api
     restart: always
     env_file:
@@ -104,8 +141,6 @@ services:
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       - REDIS_URL=redis://redis:6379/0
       - JWT_SECRET=${JWT_SECRET}
-      - LANGCHAIN_HOST=langchain
-      - LANGCHAIN_PORT=8002
     volumes:
       - ./apps/api/static:/app/static
     ports:
@@ -114,54 +149,95 @@ services:
       postgres:
         condition: service_started
 
+  web:
+    profiles: ["core", "web"]
+    image: oda-web:local
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      network: ${DOCKER_BUILD_NETWORK:-default}
+      args:
+        VITE_PUBLIC_BASE_URL: ${VITE_PUBLIC_BASE_URL:-http://localhost:3000}
+    container_name: oda_web
+    restart: unless-stopped
+    init: true
+    environment:
+      API_INTERNAL_URL: ${DOCKER_WEB_API_URL:-http://api:3000}
+    ports:
+      - "${WEB_BIND_IP:-127.0.0.1}:${WEB_PORT:-4000}:4000"
+    stop_grace_period: 30s
+
   langchain:
+    profiles: ["core"]
+    image: oda-langchain:local
     build:
       context: .
       dockerfile: apps/langchain-ts/Dockerfile
+      network: ${DOCKER_BUILD_NETWORK:-default}
     container_name: oda_langchain_ts
     restart: always
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       - OPEN_AI_KEY=${OPEN_AI_KEY}
       - LANGCHAIN_PORT=8002
-    ports:
-      - "8002:8002"
     depends_on:
       - postgres
 
-  etl:
+  langchain-worker:
+    profiles: ["core"]
+    image: oda-langchain:local
     build:
       context: .
-      dockerfile: apps/etl/Dockerfile
-    container_name: oda_etl
-    restart: always
-    env_file:
-      - .env
-    volumes:
-      - ./apps/scraper/data:/data
+      dockerfile: apps/langchain-ts/Dockerfile
+      network: ${DOCKER_BUILD_NETWORK:-default}
+    container_name: oda_langchain_worker
+    restart: unless-stopped
+    command: ["node", "dist/queue/aiWorker.js"]
     environment:
-      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-      - REDIS_URL=redis://redis:6379/0
-      - SCRAPER_DATA_DIR=/data
-      - ETL_GROUP_WORKER_NAME=etl-grupos-docker
-      - ETL_RESEARCHER_WORKER_NAME=etl-pesquisadores-docker
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      REDIS_URL: redis://redis:6379/0
+      OPEN_AI_KEY: ${OPEN_AI_KEY}
+    stop_grace_period: 5m
     depends_on:
       postgres:
         condition: service_started
       redis:
         condition: service_healthy
 
+  etl:
+    <<: *etl-worker
+    profiles: ["scraper"]
+    container_name: oda_etl
+    hostname: etl
+    command: ["node", "dist/queue/etlCli.js", "worker", "--scope", "default"]
+
+  etl-simcc:
+    <<: *etl-worker
+    profiles: ["simcc"]
+    container_name: oda_etl_simcc
+    hostname: etl-simcc
+    command: ["node", "dist/queue/etlCli.js", "worker", "--scope", "simcc"]
+
   system-worker:
     <<: *system-worker
+    profiles: ["core"]
     container_name: oda_system_worker
     hostname: system-worker
     command: ["node", "dist/queue/systemWorker.js"]
 
   scraper-dgp:
     <<: *scraper-worker
+    profiles: ["scraper"]
     container_name: oda_scraper_dgp
     hostname: scraper-dgp
     command: ["node", "dist/queue/dgp/dgpCli.js", "worker"]
+
+  scraper-simcc:
+    <<: *scraper-worker
+    profiles: ["simcc"]
+    container_name: oda_scraper_simcc
+    hostname: scraper-simcc
+    command: ["node", "dist/queue/dgp/dgpCli.js", "worker", "--scope", "simcc"]
 
   scraper-simcc-enqueue:
     <<: *scraper-worker
@@ -171,15 +247,22 @@ services:
 
   scraper-lattes:
     <<: *scraper-worker
+    profiles: ["scraper"]
     container_name: oda_scraper_lattes
     hostname: scraper-lattes
     command: ["node", "dist/queue/lattes/lattesCli.js", "worker"]
 
   scraper-discovery:
     <<: *scraper-worker
+    profiles: ["scraper"]
     container_name: oda_scraper_discovery
     hostname: scraper-discovery
     command: ["node", "dist/queue/discovery/discoveryCli.js", "worker"]
+
+networks:
+  maria_IA:
+    name: maria_IA
+    external: true
 
 volumes:
   redis_data:

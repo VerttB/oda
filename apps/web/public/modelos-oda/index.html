@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Propostas visuais para descobrir dados de pesquisa no ODA.">
+  <title>Modelos visuais | ODA</title>
+  <link rel="stylesheet" href="./tokens.css">
+  <link rel="stylesheet" href="./modelos.css">
+</head>
+<body>
+  <div class="comparison">
+    <strong>Modelos ODA</strong>
+    <nav aria-label="Escolher proposta">
+      <a href="#busca">Busca</a><a href="#indice">Índice</a><a href="#bancada">Bancada</a>
+    </nav>
+  </div>
+  <main>
+    <section id="busca" class="concept concept-search" aria-labelledby="search-heading">
+      <header class="site-header shell">
+        <a class="brand" href="/">ODA <span>Observatório de Dados Abertos</span></a>
+        <nav aria-label="Navegação do ODA"><a href="/grupos">Grupos</a><a href="/pesquisadores">Pesquisadores</a><a href="/producoes">Produções</a></nav>
+      </header>
+      <div class="shell search-main">
+        <div class="search-intro"><h1 id="search-heading">A pesquisa brasileira, em conexão.</h1><p>Explore grupos, pesquisadores e produções em um só lugar.</p></div>
+        <form class="search-form" action="/pesquisadores" method="get">
+          <label for="search-name">Pesquisar pessoas</label>
+          <div class="search-row"><input id="search-name" name="q" placeholder="Nome do pesquisador" type="search"><button type="submit">Buscar</button></div>
+        </form>
+        <div class="search-destinations"><p>Ou comece por um diretório</p><div class="destination-row"><a href="/grupos"><strong>Grupos de pesquisa</strong><span>Conheça grupos e suas linhas de pesquisa</span></a><a href="/pesquisadores"><strong>Pesquisadores</strong><span>Encontre pessoas e trajetórias acadêmicas</span></a><a href="/producoes"><strong>Produções</strong><span>Explore publicações e seus autores</span></a></div></div>
+      </div>
+      <footer class="site-footer shell"><span>ODA</span><span>Dados abertos para a pesquisa</span><a href="/about">Sobre o ODA</a></footer>
+    </section>
+    <section id="indice" class="concept concept-index" aria-labelledby="index-heading">
+      <header class="site-header shell"><a class="brand" href="/">ODA <span>Observatório de Dados Abertos</span></a><nav aria-label="Navegação do ODA"><a href="/">Descobrir</a><a href="/about">Sobre</a></nav></header>
+      <div class="shell index-main"><div class="index-intro"><h1 id="index-heading">Encontre caminhos na pesquisa.</h1><p>Um ponto de partida para explorar a produção científica brasileira.</p><a class="primary-link" href="/grupos">Explorar grupos</a></div>
+        <div class="index-list"><h2>Explore o acervo</h2><a href="/grupos"><span>Grupos de pesquisa<small>Instituições e linhas de pesquisa</small></span><span aria-hidden="true">↗</span></a><a href="/pesquisadores"><span>Pesquisadores<small>Pessoas e trajetórias acadêmicas</small></span><span aria-hidden="true">↗</span></a><a href="/producoes"><span>Produções acadêmicas<small>Publicações e seus autores</small></span><span aria-hidden="true">↗</span></a></div>
+      </div><footer class="site-footer shell"><span>Observatório de Dados Abertos</span><a href="/about">Sobre o ODA</a></footer>
+    </section>
+    <section id="bancada" class="concept concept-workbench" aria-labelledby="workbench-heading">
+      <header class="site-header shell"><a class="brand" href="/">ODA <span>Observatório de Dados Abertos</span></a><nav aria-label="Navegação do ODA"><a href="/">Descobrir</a><a href="/about">Sobre</a></nav></header>
+      <div class="shell workbench-main"><div class="workbench-title"><div><h1 id="workbench-heading">Investigue a pesquisa brasileira.</h1><p>Escolha um ponto de partida para explorar o acervo.</p></div><a class="primary-link" href="/producoes">Ver produções</a></div>
+        <div class="workbench-grid"><div class="workbench-search"><h2>Buscar pesquisador</h2><form action="/pesquisadores" method="get"><label for="workbench-name">Nome</label><div class="search-row"><input id="workbench-name" name="q" type="search" placeholder="Digite um nome"><button type="submit">Buscar</button></div></form><a href="/pesquisadores">Ver todos os pesquisadores</a></div><nav class="workbench-links" aria-label="Diretórios"><h2>Diretórios</h2><a href="/grupos"><strong>Grupos de pesquisa</strong><span>Áreas, instituições e linhas</span></a><a href="/pesquisadores"><strong>Pesquisadores</strong><span>Perfis e formação</span></a><a href="/producoes"><strong>Produções</strong><span>Publicações e autoria</span></a></nav></div>
+      </div><footer class="site-footer shell"><span>ODA</span><span>Explore informações de pesquisa</span><a href="/about">Sobre o ODA</a></footer>
+    </section>
+  </main>
+  <script src="./modelos.js" defer></script>
+</body>
+</html>

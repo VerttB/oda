@@ -8,6 +8,7 @@ import {
   Delete,
   ParseUUIDPipe,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -27,6 +28,7 @@ import {
   LinhaPesquisaResponseDto,
   PaginatedLinhaPesquisaResponseDto,
 } from './dto/response-linha-pesquisa.dto';
+import { AiAccessGuard } from '@/common/rate-limit/ai-access.guard';
 
 @ApiTags('linha-pesquisa')
 @Controller('linha-pesquisa')
@@ -43,24 +45,27 @@ export class LinhaPesquisaController {
   }
 
   @Get()
-  @ApiOperation({ summary: 'Lista linhas de pesquisa' })
+  @UseGuards(AiAccessGuard)
+  @ApiOperation({
+    summary: 'Lista linhas de pesquisa',
+    description: 'A busca textual em nome ou q encontra todos os termos no título em qualquer ordem, ignorando acentos e caixa.',
+  })
+  @ApiQuery({ name: 'q', required: false, type: String, example: 'bioinformática aplicada a doenças tropicais' })
+  @ApiQuery({ name: 'modoBusca', required: false, enum: ['textual', 'semantica'] })
   @ZodResponse({ status: 200, type: PaginatedLinhaPesquisaResponseDto })
   findAll(@Query() query: FindAllLinhaPesquisaDto) {
     return this.linhaPesquisaService.findAll(query);
   }
 
   @Get('busca-semantica')
-  @ApiOperation({ summary: 'Busca linhas de pesquisa por similaridade semântica' })
-  @ApiQuery({ name: 'q', type: String, required: true })
-  @ApiQuery({ name: 'page', type: Number, required: false })
-  @ApiQuery({ name: 'size', type: Number, required: false })
+  @UseGuards(AiAccessGuard)
+  @ApiOperation({ summary: 'Busca linhas de pesquisa semanticamente (compatibilidade)', deprecated: true })
+  @ApiQuery({ name: 'q', required: true, type: String })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'size', required: false, type: Number })
   @ZodResponse({ status: 200, type: PaginatedLinhaPesquisaResponseDto })
-  buscaSemantica(
-    @Query('q') query: string, 
-    @Query('page') page?: number, 
-    @Query('size') size?: number
-  ) {
-    return this.linhaPesquisaService.buscaSemantica(query, page, size);
+  buscaSemantica(@Query() query: FindAllLinhaPesquisaDto) {
+    return this.linhaPesquisaService.findAll({ ...query, modoBusca: 'semantica' });
   }
 
   @Get(':id')

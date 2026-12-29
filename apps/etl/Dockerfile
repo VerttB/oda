@@ -14,6 +14,7 @@ COPY shared/database/package.json ./shared/database/
 COPY shared/queue/package.json ./shared/queue/
 COPY shared/shared-types/package.json ./shared/shared-types/
 COPY shared/cache/package.json ./shared/cache/
+COPY shared/storage/package.json ./shared/storage/
 
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm install --frozen-lockfile

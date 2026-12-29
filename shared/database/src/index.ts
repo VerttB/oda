@@ -13,6 +13,11 @@ export {
   ModoExecucao,
   StatusSessao,
   PalavraChave,
+  OrigemPalavraChave,
+  StatusTraducaoPalavraChave,
+  MetodoAssociacaoPalavraChave,
+  StatusRevisaoEnriquecimento,
+  MetodoAreaProducao,
   SetorAplicacao,
   GrupoPesquisa,
   Pesquisador,
@@ -33,6 +38,12 @@ export {
   TipoErroColeta,
 } from '../generated/prisma';
 export * from './pipelineLogger';
+export * from './simcc';
+export * from './pipelineTelemetry';
+export * from './pipelineFence';
+export * from './pipelineRetention';
+export * from './dataConsistency';
+export * from './name-search';
 import path from "path";
 import dotenv from 'dotenv';
 

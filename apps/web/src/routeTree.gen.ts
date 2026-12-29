@@ -11,6 +11,8 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AboutRouteImport } from './routes/about'
+import { Route as IaRouteImport } from './routes/ia'
+import { Route as PrototiposVisuaisRouteImport } from './routes/prototipos-visuais'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as DemoTanstackQueryRouteImport } from './routes/demo/tanstack-query'
 import { Route as DocsIndexRouteImport } from './routes/docs/index'
@@ -20,6 +22,7 @@ import { Route as DocsGeralRouteImport } from './routes/docs/geral'
 import { Route as GruposIndexRouteImport } from './routes/grupos/index'
 import { Route as GruposGrupoIdRouteImport } from './routes/grupos/$grupoId'
 import { Route as PesquisadoresIndexRouteImport } from './routes/pesquisadores/index'
+import { Route as PesquisadoresPesquisadorIdRouteImport } from './routes/pesquisadores/$pesquisadorId'
 import { Route as ProducoesIndexRouteImport } from './routes/producoes/index'
 import { Route as ProducoesProducaoIdRouteImport } from './routes/producoes/$producaoId'
 
@@ -31,6 +34,16 @@ const IndexRoute = IndexRouteImport.update({
 const AboutRoute = AboutRouteImport.update({
   id: '/about',
   path: '/about',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IaRoute = IaRouteImport.update({
+  id: '/ia',
+  path: '/ia',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrototiposVisuaisRoute = PrototiposVisuaisRouteImport.update({
+  id: '/prototipos-visuais',
+  path: '/prototipos-visuais',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminIndexRoute = AdminIndexRouteImport.update({
@@ -78,6 +91,12 @@ const PesquisadoresIndexRoute = PesquisadoresIndexRouteImport.update({
   path: '/pesquisadores/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PesquisadoresPesquisadorIdRoute =
+  PesquisadoresPesquisadorIdRouteImport.update({
+    id: '/pesquisadores/$pesquisadorId',
+    path: '/pesquisadores/$pesquisadorId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ProducoesIndexRoute = ProducoesIndexRouteImport.update({
   id: '/producoes/',
   path: '/producoes/',
@@ -92,11 +111,14 @@ const ProducoesProducaoIdRoute = ProducoesProducaoIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/ia': typeof IaRoute
+  '/prototipos-visuais': typeof PrototiposVisuaisRoute
   '/demo/tanstack-query': typeof DemoTanstackQueryRoute
   '/docs/endpoint': typeof DocsEndpointRoute
   '/docs/filtros': typeof DocsFiltrosRoute
   '/docs/geral': typeof DocsGeralRoute
   '/grupos/$grupoId': typeof GruposGrupoIdRoute
+  '/pesquisadores/$pesquisadorId': typeof PesquisadoresPesquisadorIdRoute
   '/producoes/$producaoId': typeof ProducoesProducaoIdRoute
   '/admin/': typeof AdminIndexRoute
   '/docs/': typeof DocsIndexRoute
@@ -107,11 +129,14 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/ia': typeof IaRoute
+  '/prototipos-visuais': typeof PrototiposVisuaisRoute
   '/demo/tanstack-query': typeof DemoTanstackQueryRoute
   '/docs/endpoint': typeof DocsEndpointRoute
   '/docs/filtros': typeof DocsFiltrosRoute
   '/docs/geral': typeof DocsGeralRoute
   '/grupos/$grupoId': typeof GruposGrupoIdRoute
+  '/pesquisadores/$pesquisadorId': typeof PesquisadoresPesquisadorIdRoute
   '/producoes/$producaoId': typeof ProducoesProducaoIdRoute
   '/admin': typeof AdminIndexRoute
   '/docs': typeof DocsIndexRoute
@@ -123,11 +148,14 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/ia': typeof IaRoute
+  '/prototipos-visuais': typeof PrototiposVisuaisRoute
   '/demo/tanstack-query': typeof DemoTanstackQueryRoute
   '/docs/endpoint': typeof DocsEndpointRoute
   '/docs/filtros': typeof DocsFiltrosRoute
   '/docs/geral': typeof DocsGeralRoute
   '/grupos/$grupoId': typeof GruposGrupoIdRoute
+  '/pesquisadores/$pesquisadorId': typeof PesquisadoresPesquisadorIdRoute
   '/producoes/$producaoId': typeof ProducoesProducaoIdRoute
   '/admin/': typeof AdminIndexRoute
   '/docs/': typeof DocsIndexRoute
@@ -140,11 +168,14 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/about'
+    | '/ia'
+    | '/prototipos-visuais'
     | '/demo/tanstack-query'
     | '/docs/endpoint'
     | '/docs/filtros'
     | '/docs/geral'
     | '/grupos/$grupoId'
+    | '/pesquisadores/$pesquisadorId'
     | '/producoes/$producaoId'
     | '/admin/'
     | '/docs/'
@@ -155,11 +186,14 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/about'
+    | '/ia'
+    | '/prototipos-visuais'
     | '/demo/tanstack-query'
     | '/docs/endpoint'
     | '/docs/filtros'
     | '/docs/geral'
     | '/grupos/$grupoId'
+    | '/pesquisadores/$pesquisadorId'
     | '/producoes/$producaoId'
     | '/admin'
     | '/docs'
@@ -170,11 +204,14 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/about'
+    | '/ia'
+    | '/prototipos-visuais'
     | '/demo/tanstack-query'
     | '/docs/endpoint'
     | '/docs/filtros'
     | '/docs/geral'
     | '/grupos/$grupoId'
+    | '/pesquisadores/$pesquisadorId'
     | '/producoes/$producaoId'
     | '/admin/'
     | '/docs/'
@@ -186,11 +223,14 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AboutRoute: typeof AboutRoute
+  IaRoute: typeof IaRoute
+  PrototiposVisuaisRoute: typeof PrototiposVisuaisRoute
   DemoTanstackQueryRoute: typeof DemoTanstackQueryRoute
   DocsEndpointRoute: typeof DocsEndpointRoute
   DocsFiltrosRoute: typeof DocsFiltrosRoute
   DocsGeralRoute: typeof DocsGeralRoute
   GruposGrupoIdRoute: typeof GruposGrupoIdRoute
+  PesquisadoresPesquisadorIdRoute: typeof PesquisadoresPesquisadorIdRoute
   ProducoesProducaoIdRoute: typeof ProducoesProducaoIdRoute
   AdminIndexRoute: typeof AdminIndexRoute
   DocsIndexRoute: typeof DocsIndexRoute
@@ -213,6 +253,20 @@ declare module '@tanstack/react-router' {
       path: '/about'
       fullPath: '/about'
       preLoaderRoute: typeof AboutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ia': {
+      id: '/ia'
+      path: '/ia'
+      fullPath: '/ia'
+      preLoaderRoute: typeof IaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/prototipos-visuais': {
+      id: '/prototipos-visuais'
+      path: '/prototipos-visuais'
+      fullPath: '/prototipos-visuais'
+      preLoaderRoute: typeof PrototiposVisuaisRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/': {
@@ -278,6 +332,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PesquisadoresIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/pesquisadores/$pesquisadorId': {
+      id: '/pesquisadores/$pesquisadorId'
+      path: '/pesquisadores/$pesquisadorId'
+      fullPath: '/pesquisadores/$pesquisadorId'
+      preLoaderRoute: typeof PesquisadoresPesquisadorIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/producoes/': {
       id: '/producoes/'
       path: '/producoes'
@@ -298,11 +359,14 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AboutRoute: AboutRoute,
+  IaRoute: IaRoute,
+  PrototiposVisuaisRoute: PrototiposVisuaisRoute,
   DemoTanstackQueryRoute: DemoTanstackQueryRoute,
   DocsEndpointRoute: DocsEndpointRoute,
   DocsFiltrosRoute: DocsFiltrosRoute,
   DocsGeralRoute: DocsGeralRoute,
   GruposGrupoIdRoute: GruposGrupoIdRoute,
+  PesquisadoresPesquisadorIdRoute: PesquisadoresPesquisadorIdRoute,
   ProducoesProducaoIdRoute: ProducoesProducaoIdRoute,
   AdminIndexRoute: AdminIndexRoute,
   DocsIndexRoute: DocsIndexRoute,

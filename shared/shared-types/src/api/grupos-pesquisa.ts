@@ -1,9 +1,8 @@
 import { z } from 'zod';
-import { PaginationQuerySchema, SortOrderSchema } from './pagination';
+import { PaginationQuerySchema, SemanticSearchQueryFields, SortOrderSchema } from './pagination';
 import { createPaginatedResponseSchema } from './pagination';
 import { TipoAreaConhecimentoSchema } from './area-conhecimento';
-import { TipoPesquisadorSchema, FormacaoAcademicaSchema, PesquisadorResumoResponseSchema } from './pesquisadores';
-import { TipoProducaoSchema, QualisSchema, ProducaoPesquisadorResponseSchema } from './producoes';
+import { PesquisadorResumoResponseSchema } from './pesquisadores';
 
 export const SituacaoGrupoPesquisaSchema = z.enum([
   'CERTIFICADO',
@@ -38,11 +37,16 @@ export const UpdateGruposPesquisaRequestSchema =
   CreateGruposPesquisaRequestSchema.partial();
 
 export const FindAllGruposPesquisaQuerySchema = PaginationQuerySchema.extend({
+  ...SemanticSearchQueryFields,
   situacao: SituacaoGrupoPesquisaSchema.optional(),
   nome: z.string().optional(),
   anoFormacao: z.coerce.number().int().optional(),
   instituicaoId: z.string().uuid().optional(),
   areaConhecimentoId: z.string().uuid().optional(),
+  incluirSubareas: z.preprocess(
+    value => value === 'true' ? true : value === 'false' ? false : value,
+    z.boolean().optional(),
+  ),
   estadoId: z.string().uuid().optional(),
   cidade: z.string().optional(),
   uf: z.string().optional(),

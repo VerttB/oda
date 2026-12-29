@@ -8,6 +8,7 @@ import {
   Delete,
   ParseUUIDPipe,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -27,6 +28,7 @@ import {
   PaginatedProducaoResponseDto,
   ProducaoResponseDto,
 } from './dto/response-producoes.dto';
+import { AiAccessGuard } from '@/common/rate-limit/ai-access.guard';
 
 @ApiTags('producoes')
 @Controller('producoes')
@@ -43,24 +45,28 @@ export class ProducoesController {
   }
 
   @Get()
-  @ApiOperation({ summary: 'Lista produções' })
+  @UseGuards(AiAccessGuard)
+  @ApiOperation({
+    summary: 'Lista produções',
+    description: 'A busca padrão em q (ou titulo) pesquisa sempre título e resumo. Texto comum exige todos os termos, em qualquer ordem. Reconhece AND, OR, NOT (maiúsculos) e frases entre aspas. Precedência: NOT, AND, OR; parênteses alteram a ordem e termos adjacentes usam AND. Ignora caixa e acentos, sem expansão por radical ou prefixo. Buscas aceitam até 500 caracteres e 32 termos/frases; expressões aceitam cinco níveis de parênteses e size de 1 a 100, exigindo termo positivo em cada alternativa de OR. modoBusca=semantica mantém a busca por IA.',
+  })
+  @ApiQuery({ name: 'q', required: false, type: String, example: 'fisica AND plasma' })
+  @ApiQuery({ name: 'modoBusca', required: false, enum: ['textual', 'semantica'] })
+  @ApiBadRequestResponse({ description: 'Expressão booleana, filtros ou paginação inválidos.' })
   @ZodResponse({ status: 200, type: PaginatedProducaoResponseDto })
   findAll(@Query() query: FindAllProducoesDto) {
     return this.producoesService.findAll(query);
   }
 
   @Get('busca-semantica')
-  @ApiOperation({ summary: 'Busca produções por similaridade semântica' })
-  @ApiQuery({ name: 'q', type: String, required: true })
-  @ApiQuery({ name: 'page', type: Number, required: false })
-  @ApiQuery({ name: 'size', type: Number, required: false })
+  @UseGuards(AiAccessGuard)
+  @ApiOperation({ summary: 'Busca produções semanticamente (compatibilidade)', deprecated: true })
+  @ApiQuery({ name: 'q', required: true, type: String })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'size', required: false, type: Number })
   @ZodResponse({ status: 200, type: PaginatedProducaoResponseDto })
-  buscaSemantica(
-    @Query('q') query: string, 
-    @Query('page') page?: number, 
-    @Query('size') size?: number
-  ) {
-    return this.producoesService.buscaSemantica(query, page, size);
+  buscaSemantica(@Query() query: FindAllProducoesDto) {
+    return this.producoesService.findAll({ ...query, modoBusca: 'semantica' });
   }
 
   @Get(':id')

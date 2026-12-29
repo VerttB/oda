@@ -4,24 +4,15 @@ import { PrismaService } from '@/prisma/prisma.service';
 import {
   CreateLinhaPesquisaRequest,
   UpdateLinhaPesquisaRequest,
+  getPagination,
+  buildPaginationMeta,
 } from '@oda/shared-types';
 import { FindAllLinhaPesquisaDto } from './dto/find-all-linha-pesquisa.dto';
 import { Prisma } from '@oda/database';
 import { LangchainGatewayService } from '../langchain/langchain.service';
-import { findIdsByAccentInsensitiveText } from '@/common/database/accent-insensitive-search';
+import { searchNamePage } from '@/common/search/name-page';
+import { validateSearchQuery, withoutSearchControls } from '@/common/search/semantic-query';
 const LINHAS_PESQUISA_LIST_CACHE_KEY = 'linhas-pesquisa:list:v2';
-
-const getPagination = (query?: { page?: number; size?: number }) => {
-  const page = query?.page ?? 1;
-  const size = query?.size ?? 30;
-
-  return {
-    page,
-    size,
-    skip: (page - 1) * size,
-    take: size === 0 ? undefined : size,
-  };
-};
 
 @Injectable()
 export class LinhaPesquisaService {
@@ -88,6 +79,18 @@ export class LinhaPesquisaService {
   }
 
   async findAll(query?: FindAllLinhaPesquisaDto) {
+    if (query?.q && !query.modoBusca) query = { ...query, modoBusca: 'textual' };
+    validateSearchQuery(query);
+    const nameQuery = query?.nome ?? (query?.modoBusca === 'textual' ? query.q : undefined);
+    if (query && nameQuery && query.modoBusca !== 'semantica') {
+      return searchNamePage(this.prismaService, query, nameQuery, {
+        from: Prisma.sql`public.linha_pesquisa lp`, id: Prisma.sql`lp.id`,
+        name: Prisma.sql`lp.titulo`, orderBy: Prisma.sql`lp.titulo`,
+        filters: query.grupo ? [Prisma.sql`lp.grupo_id = ${query.grupo}`] : [],
+      }, (tx, ids) => tx.linhaPesquisa.findMany({
+        where: { id: { in: ids } }, omit: { criadoEm: true, atualizadoEm: true },
+      }));
+    }
 
     const where: Prisma.LinhaPesquisaWhereInput = {};
     const pagination = getPagination(query);
@@ -97,19 +100,31 @@ export class LinhaPesquisaService {
     ] as Prisma.LinhaPesquisaOrderByWithRelationInput[];
     const hasCustomOrdering = Boolean(query?.ordenarPor || query?.ordem);
 
-    if (query) {
-      if (query.grupo) {
-        where.grupoId = query.grupo;
-      }
-      if (query.nome) {
-        where.id = {
-          in: await findIdsByAccentInsensitiveText(this.prismaService, 'linhaPesquisa', query.nome),
-        };
-      }
+    if (query?.grupo) where.grupoId = query.grupo;
+
+    if (query?.modoBusca === 'semantica') {
+      const { results, totalItems } = await this.langchainService.semanticSearch(
+        query.q!, 'LINHA_PESQUISA', pagination.size, pagination.skip,
+        withoutSearchControls(query as unknown as Record<string, unknown>),
+      );
+      const ids = results.map(result => result.sourceId);
+      const linhas = ids.length === 0 ? [] : await this.prismaService.linhaPesquisa.findMany({
+        where: { id: { in: ids } },
+        omit: { criadoEm: true, atualizadoEm: true },
+      });
+      const linhasPorId = new Map(linhas.map(linha => [linha.id, linha]));
+
+      return {
+        data: ids.flatMap(id => {
+          const linha = linhasPorId.get(id);
+          return linha ? [linha] : [];
+        }),
+        meta: buildPaginationMeta(pagination, totalItems),
+      };
     }
 
     // Bypass cache if filters or pagination are present (except default pagination)
-    if (Object.keys(where).length > 0 || pagination.page > 1 || pagination.size !== 30 || hasCustomOrdering) {
+    if (Object.keys(where).length > 0 || !pagination.isDefault || hasCustomOrdering) {
       const [data, totalItems] = await Promise.all([
         this.prismaService.linhaPesquisa.findMany({
           where,
@@ -120,9 +135,7 @@ export class LinhaPesquisaService {
         }),
         this.prismaService.linhaPesquisa.count({ where }),
       ]);
-      const totalPages = pagination.size === 0 ? 1 : Math.ceil(totalItems / pagination.size);
-
-      return { data, meta: { page: pagination.page, size: pagination.size, totalItems, totalPages } };
+      return { data, meta: buildPaginationMeta(pagination, totalItems) };
     }
 
     return await this.cacheManager.wrap(
@@ -137,39 +150,9 @@ export class LinhaPesquisaService {
           }),
           this.prismaService.linhaPesquisa.count(),
         ]);
-        const totalPages = pagination.size === 0 ? 1 : Math.ceil(totalItems / pagination.size);
-
-        return { data, meta: { page: pagination.page, size: pagination.size, totalItems, totalPages } };
+        return { data, meta: buildPaginationMeta(pagination, totalItems) };
       },
     );
-  }
-
-  async buscaSemantica(query: string, page?: number, size?: number) {
-    const pageNum = page ? Number(page) : 1;
-    const sizeNum = size ? Number(size) : 30;
-    const offset = (pageNum - 1) * sizeNum;
-
-    const { results, totalItems } = await this.langchainService.semanticSearch(query, 'LINHA_PESQUISA', sizeNum, offset);
-    const ids = results.map(r => r.sourceId);
-
-    if (ids.length === 0) {
-      return { data: [], meta: { page: pageNum, size: sizeNum, totalItems: 0, totalPages: 0 } };
-    }
-
-    const linhas = await this.prismaService.linhaPesquisa.findMany({
-      where: { id: { in: ids } },
-      include: {
-        grupo: { include: { instituicoes: { include: { instituicao: true } } } }
-      }
-    });
-
-    const data = ids.flatMap(id => {
-      const linha = linhas.find(lp => lp.id === id);
-      return linha ? [linha] : [];
-    });
-    const totalPages = Math.ceil(totalItems / sizeNum);
-
-    return { data, meta: { page: pageNum, size: sizeNum, totalItems, totalPages } };
   }
 
   async findOne(id: string) {

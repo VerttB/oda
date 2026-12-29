@@ -8,6 +8,7 @@ import {
   Delete,
   ParseUUIDPipe,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -27,6 +28,7 @@ import { FindAllPesquisadoresDto } from './dto/find-all-pesquisadores.dto';
 import { ProducoesService } from '../producoes/producoes.service';
 import { FindAllProducoesDto } from '../producoes/dto/find-all-producoes.dto';
 import { MetricasService } from '../metricas/metricas.service';
+import { AiAccessGuard } from '@/common/rate-limit/ai-access.guard';
 
 import { FindProducoesByPesquisadorQueryDto } from './dto/find-producoes-by-pesquisador-query.dto';
 import { CreatePesquisadoreDto } from './dto/create-pesquisadore.dto';
@@ -57,24 +59,28 @@ export class PesquisadoresController {
   }
 
   @Get()
-  @ApiOperation({ summary: 'Lista pesquisadores' })
+  @UseGuards(AiAccessGuard)
+  @ApiOperation({
+    summary: 'Lista pesquisadores',
+    description: 'A busca textual por nome exige todos os termos informados, em qualquer ordem, ignorando acentos e caixa. Carlos Fernando encontra Carlos Alvares Fernando. Aceita nome ou q; q sem modoBusca usa busca textual.',
+  })
+  @ApiQuery({ name: 'nome', required: false, type: String, example: 'Carlos Fernando' })
+  @ApiQuery({ name: 'q', required: false, type: String, example: 'pesquisa sobre educação inclusiva' })
+  @ApiQuery({ name: 'modoBusca', required: false, enum: ['textual', 'semantica'] })
   @ZodResponse({ status: 200, type: PaginatedPesquisadorResponseDto })
   findAll(@Query() query: FindAllPesquisadoresDto) {
     return this.pesquisadoresService.findAll(query);
   }
 
   @Get('busca-semantica')
-  @ApiOperation({ summary: 'Busca pesquisadores por similaridade semântica' })
-  @ApiQuery({ name: 'q', type: String, required: true })
-  @ApiQuery({ name: 'page', type: Number, required: false })
-  @ApiQuery({ name: 'size', type: Number, required: false })
+  @UseGuards(AiAccessGuard)
+  @ApiOperation({ summary: 'Busca pesquisadores semanticamente (compatibilidade)', deprecated: true })
+  @ApiQuery({ name: 'q', required: true, type: String })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'size', required: false, type: Number })
   @ZodResponse({ status: 200, type: PaginatedPesquisadorResponseDto })
-  buscaSemantica(
-    @Query('q') query: string, 
-    @Query('page') page?: number, 
-    @Query('size') size?: number
-  ) {
-    return this.pesquisadoresService.buscaSemantica(query, page, size);
+  buscaSemantica(@Query() query: FindAllPesquisadoresDto) {
+    return this.pesquisadoresService.findAll({ ...query, modoBusca: 'semantica' });
   }
 
   @Get(':id')
@@ -103,7 +109,13 @@ export class PesquisadoresController {
   }
 
   @Get(':id/producoes')
-  @ApiOperation({ summary: 'Lista produções vinculadas a um pesquisador' })
+  @UseGuards(AiAccessGuard)
+  @ApiOperation({
+    summary: 'Lista produções vinculadas a um pesquisador',
+    description: 'q (ou titulo) pesquisa título e resumo, exigindo todos os termos em qualquer ordem. Também aceita AND, OR, NOT maiúsculos e frases entre aspas, com as mesmas regras da listagem de produções.',
+  })
+  @ApiQuery({ name: 'q', required: false, type: String })
+  @ApiQuery({ name: 'modoBusca', required: false, enum: ['textual', 'semantica'] })
   @ApiParam({ name: 'id', type: String, format: 'uuid' })
   @ZodResponse({ status: 200, type: PaginatedProducoesPesquisadorResponseDto })
   @ApiBadRequestResponse({ description: 'ID do pesquisador inválido.' })

@@ -9,7 +9,7 @@ import { DGP_DIR, getEtlDataPaths, LATTES_DIR, PROCESSED_DATA_DIR } from './comm
 import { runGroupEtl, saveGroupToDb } from './dgpEtl';
 import { runPesquisadorEtl, saveLattesToDb } from './lattesEtl';
 import { runFixMetadata } from './fixMetadata';
-import { DataScope, parseDataScope } from '@oda/queue';
+import { DataScope, parseCollectionFileName, parseDataScope } from '@oda/queue';
 
 
 console.log('---------------------------------------------------------');
@@ -25,6 +25,7 @@ function startWatcher() {
 
     watcher.on('add', (filePath) => {
         if (!filePath.endsWith('.json')) return;
+        if ((parseCollectionFileName(path.basename(filePath))?.version ?? 0n) > 0n) return;
 
         const task = filePath.includes('dgp')
             ? runGroupEtl(filePath)
@@ -36,7 +37,7 @@ function startWatcher() {
         });
     });
 
-    console.log('[ETL] Modo Watcher ativo. Aguardando arquivos...');
+    console.log('[ETL] Modo Watcher ativo para arquivos legados. Coletas versionadas são processadas pelo worker BullMQ.');
 }
 
 function parseScopeArgs(args: string[]) {

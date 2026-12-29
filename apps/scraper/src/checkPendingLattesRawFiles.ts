@@ -1,5 +1,5 @@
 import * as fs from 'fs';
-import * as path from 'path';
+import { parseCollectionFileName } from '@oda/queue';
 import { FilaExtracaoStatus } from '@oda/database';
 import { prisma } from './common/database';
 import { LATTES_DATA_DIR } from './common/config';
@@ -12,9 +12,7 @@ async function checkPendingLattesRawFiles() {
   const rawIds = new Set(
     fs.existsSync(LATTES_DATA_DIR)
       ? fs.readdirSync(LATTES_DATA_DIR)
-          .filter((file) => file.endsWith('.json'))
-          .map((file) => path.basename(file, '.json').trim())
-          .filter(Boolean)
+          .flatMap(file => { const collection = parseCollectionFileName(file); return collection ? [collection.id] : []; })
       : [],
   );
 

@@ -24,6 +24,8 @@ export * from './api/auth';
 
 // Re-export filas
 export * from './api/filas';
+export * from './api/filas-status';
+export * from './api/observabilidade';
 
 // Re-export grupos-pesquisa - defines GrupoPesquisaAreaConhecimentoResponseSchema, GrupoPesquisaResumoResponseSchema, GrupoPesquisaInstituicaoResponseSchema, EstadoResponseSchema, GruposPesquisaResponseSchema, MetricasGruposPesquisaResponseSchema
 export {
@@ -66,10 +68,12 @@ export {
   type UpdateInstituicaoRequest,
   type FindAllInstituicaoQuery,
   InstituicaoResponseSchema,
+  InstituicaoListaItemResponseSchema,
   InstituicaoResumoResponseSchema,
   PaginatedInstituicaoResponseSchema,
   MetricasInstituicoesResponseSchema,
   type InstituicaoResponse,
+  type InstituicaoListaItemResponse,
   type InstituicaoResumoResponse,
   type PaginatedInstituicaoResponse,
   type MetricasInstituicoesResponse,
@@ -364,3 +368,5 @@ export const PipelineMetadataSchema = z.union([
   RagMetadataSchema,
 ]);
 export type PipelineMetadata = z.infer<typeof PipelineMetadataSchema>;
+export * from './keywordIdentity';
+export * from './api/producao-grupo';

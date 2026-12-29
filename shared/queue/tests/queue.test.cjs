@@ -1,5 +1,45 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const { EventEmitter } = require('node:events');
+const { scopedQueueName, assertQueueScope, QUEUE_NAMES, enqueueDgpGroup } = require('../dist');
+
+test('diagnostico de lock identifica fila e jobs sem mudar seu estado', () => {
+  const { observeWorkerLocks } = require('../dist');
+  const worker = new EventEmitter();
+  worker.name = 'fila-teste';
+  worker.opts = { name: 'worker-teste' };
+  const original = console.warn;
+  const logs = [];
+  console.warn = (...args) => logs.push(args);
+  try {
+    observeWorkerLocks(worker, 'Teste');
+    worker.emit('lockRenewalFailed', ['job-1', 'job-2']);
+    assert.equal(logs.length, 1);
+    assert.equal(logs[0][1].fila, 'fila-teste');
+    assert.equal(logs[0][1].worker, 'worker-teste');
+    assert.deepEqual(logs[0][1].jobIds, ['job-1', 'job-2']);
+    assert.equal(typeof logs[0][1].atrasoMaximoEventLoopMs, 'number');
+  } finally {
+    worker.emit('closed');
+    console.warn = original;
+  }
+});
+
+test('filas SIMCC sao isoladas e publicacao cruzada e rejeitada antes de tocar no Redis', async () => {
+  for (const queue of [QUEUE_NAMES.DGP_SCRAPER, QUEUE_NAMES.ETL_GROUPS, QUEUE_NAMES.ETL_DISPATCH]) {
+    assert.equal(scopedQueueName(queue), queue);
+    assert.equal(scopedQueueName(queue, 'simcc'), `${queue}-simcc`);
+    assert.throws(() => assertQueueScope(queue, queue, 'simcc'), /incompativel/);
+  }
+  const data = { version: 1, scope: 'simcc', dgpId: '0000000000000001',
+    requestedAt: new Date().toISOString(),
+    pipelineLogId: '12345678-1234-1234-1234-123456789012',
+    pipelineItemId: '12345678-1234-1234-1234-123456789013' };
+  await assert.rejects(enqueueDgpGroup(data, {
+    name: QUEUE_NAMES.DGP_SCRAPER,
+    add() { assert.fail('Nao deve publicar no Redis'); },
+  }), /incompativel/);
+});
 const {
   createQueueConnection, discoveryJobId, validateDiscoverDgpGroupsJob,
   validateScrapeDgpGroupJob, validateScrapeLattesResearcherJob,
@@ -73,9 +113,14 @@ test('valida manifestos de arquivos ETL e gera IDs determinísticos', () => {
   assert.doesNotThrow(() => validateEtlGroupJob({ ...manifest, dgpId: '0000000000000001', scope: 'simcc' }));
   assert.throws(() => validateEtlGroupJob({ ...manifest, dgpId: '0000000000000001', scope: 'outro' }), /escopo/);
   assert.doesNotThrow(() => validateEtlResearcherJob({ ...manifest, lattesId: '0000000000000001' }));
+  assert.doesNotThrow(() => validateEtlResearcherJob({ ...manifest, lattesId: '0000000000000001', arquivoJson: '0000000000000001-v12.json' }));
+  assert.throws(() => validateEtlGroupJob({ ...manifest, dgpId: '0000000000000002', arquivoJson: '0000000000000001-v12.json' }), /identificador/);
+  assert.throws(() => validateEtlGroupJob({ ...manifest, dgpId: '0000000000000001', arquivoJson: '0000000000000001-v0.json' }), /identificador/);
   assert.throws(() => validateEtlGroupJob({ ...manifest, dgpId: '1' }), /16 digitos/);
   assert.throws(() => validateEtlResearcherJob({ ...manifest, lattesId: '0000000000000001', arquivoJson: '../x.json' }), /nome de um arquivo/);
   assert.throws(() => validateEtlGroupJob({ ...manifest, dgpId: '0000000000000001', hashArquivo: 'curto' }), /SHA-256/);
   assert.equal(etlGroupJobId('0000000000000001'), 'etl-grupo-0000000000000001');
   assert.equal(etlResearcherJobId('0000000000000001'), 'etl-pesquisador-0000000000000001');
+  const { latestCollectionFileNames } = require('../dist');
+  assert.deepEqual(latestCollectionFileNames(['0000000000000001-v9.json', '0000000000000001-v10.json', '0000000000000001.json']), ['0000000000000001-v10.json']);
 });

@@ -1,6 +1,7 @@
 import {
   getResearchGroups,
   getResearchGroupsMetrics,
+  getKnowledgeAreas,
   researchGroupsMetricsQueryKey,
   researchGroupsQueryKey,
   type ResearchGroupSortField,
@@ -9,11 +10,16 @@ import {
 import type { SortOrder } from '#/api/sorting'
 import { Button } from '#/components/ui/button'
 import { createFileRoute } from '@tanstack/react-router'
-import { useState } from 'react'
+import type { SituacaoGrupoPesquisa } from '@oda/shared-types'
 
 import { GroupMainPage } from './-components/GroupMainPage'
 
 type GroupsSearch = {
+  page?: number
+  nome?: string
+  uf?: string
+  areaConhecimentoId?: string
+  situacao?: SituacaoGrupoPesquisa
   ordenarPor?: ResearchGroupSortField
   ordem?: SortOrder
 }
@@ -30,6 +36,12 @@ function isSortOrder(value: unknown): value is SortOrder {
 
 function parseGroupsSearch(search: Record<string, unknown>): GroupsSearch {
   return {
+    page: Number.isInteger(Number(search.page)) && Number(search.page) > 0 ? Number(search.page) : 1,
+    nome: typeof search.nome === 'string' ? search.nome : undefined,
+    uf: typeof search.uf === 'string' ? search.uf : undefined,
+    areaConhecimentoId: typeof search.areaConhecimentoId === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(search.areaConhecimentoId) ? search.areaConhecimentoId : undefined,
+    situacao: ['CERTIFICADO', 'EM_PREENCHIMENTO', 'EXCLUIDO', 'AGUARDANDO_CERTIFICACAO', 'INATIVO', 'EM_ANALISE'].includes(String(search.situacao))
+      ? search.situacao as SituacaoGrupoPesquisa : undefined,
     ordenarPor: isResearchGroupSortField(search.ordenarPor)
       ? search.ordenarPor
       : 'nome',
@@ -39,6 +51,11 @@ function parseGroupsSearch(search: Record<string, unknown>): GroupsSearch {
 
 function getResearchGroupsFilters(search: GroupsSearch): ResearchGroupsFilters {
   return {
+    page: search.page,
+    nome: search.nome,
+    uf: search.uf,
+    areaConhecimentoId: search.areaConhecimentoId,
+    situacao: search.situacao,
     ordenarPor: search.ordenarPor ?? 'nome',
     ordem: search.ordem ?? 'asc',
   }
@@ -59,6 +76,11 @@ export const Route = createFileRoute('/grupos/')({
       context.queryClient.query({
         queryKey: researchGroupsMetricsQueryKey,
         queryFn: getResearchGroupsMetrics,
+        staleTime: 'static',
+      }),
+      context.queryClient.query({
+        queryKey: ['knowledge-areas'],
+        queryFn: getKnowledgeAreas,
         staleTime: 'static',
       }),
     ])
@@ -123,8 +145,7 @@ function GroupsErrorState({
 function GroupsRoute() {
   const navigate = Route.useNavigate()
   const search = Route.useSearch()
-  const [groups, metrics] = Route.useLoaderData()
-  const [searchQuery, setSearchQuery] = useState('')
+  const [groups, metrics, areas] = Route.useLoaderData()
 
   const updateSearch = (nextSearch: Partial<GroupsSearch>) =>
     void navigate({
@@ -138,18 +159,27 @@ function GroupsRoute() {
     <GroupMainPage
       groups={groups}
       metrics={metrics}
+      areas={areas}
       onSelectGroup={(group) =>
         void navigate({
           to: '/grupos/$grupoId',
           params: { grupoId: group.id },
         })
       }
-      searchQuery={searchQuery}
-      onSearchChange={setSearchQuery}
+      searchQuery={search.nome ?? ''}
+      onSearchChange={(nome) => updateSearch({ nome: nome || undefined, page: 1 })}
+      selectedArea={search.areaConhecimentoId ?? ''}
+      onAreaChange={(areaConhecimentoId) => updateSearch({ areaConhecimentoId: areaConhecimentoId || undefined, page: 1 })}
+      selectedUf={search.uf ?? ''}
+      onUfChange={(uf) => updateSearch({ uf: uf || undefined, page: 1 })}
+      selectedStatus={search.situacao ?? ''}
+      onStatusChange={(situacao) => updateSearch({ situacao: situacao || undefined, page: 1 })}
+      onClearFilters={() => updateSearch({ nome: undefined, uf: undefined, areaConhecimentoId: undefined, situacao: undefined, ordenarPor: 'nome', ordem: 'asc', page: 1 })}
+      onPageChange={(page) => updateSearch({ page })}
       sortField={search.ordenarPor ?? 'nome'}
-      onSortFieldChange={(ordenarPor) => updateSearch({ ordenarPor })}
+      onSortFieldChange={(ordenarPor) => updateSearch({ ordenarPor, page: 1 })}
       sortOrder={search.ordem ?? 'asc'}
-      onSortOrderChange={(ordem) => updateSearch({ ordem })}
+      onSortOrderChange={(ordem) => updateSearch({ ordem, page: 1 })}
     />
   )
 }

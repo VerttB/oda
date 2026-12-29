@@ -1,4 +1,5 @@
-import { API_BASE_URL } from '#/api/config'
+import { API_BASE_URL, API_ASSET_BASE_URL } from '#/api/config'
+import { getApiAssetUrl } from '#/api/base-url'
 import type { SortOrder } from '#/api/sorting'
 import type {
   Author,
@@ -12,11 +13,18 @@ import type {
   GrupoPesquisaMetricasResponse,
   MetricasGruposPesquisaResponse,
   PaginatedGruposPesquisaResponse,
+  PaginatedAreaConhecimentoResponse,
+  SituacaoGrupoPesquisa,
 } from '@oda/shared-types'
 
 export type ResearchGroupSortField = 'nome' | 'anoFormacao' | 'situacao'
 
 export type ResearchGroupsFilters = {
+  page?: number
+  nome?: string
+  uf?: string
+  areaConhecimentoId?: string
+  situacao?: SituacaoGrupoPesquisa
   ordenarPor?: ResearchGroupSortField
   ordem?: SortOrder
 }
@@ -60,15 +68,7 @@ function isPresent<T>(value: T | null | undefined): value is T {
 }
 
 function normalizeApiAssetUrl(url?: string | null) {
-  if (!url) {
-    return DEFAULT_AVATAR
-  }
-
-  if (url.startsWith('/')) {
-    return `${API_BASE_URL}${url}`
-  }
-
-  return url
+  return getApiAssetUrl(url, API_ASSET_BASE_URL) ?? DEFAULT_AVATAR
 }
 
 function normalizeExternalUrl(url?: string | null) {
@@ -175,6 +175,7 @@ function mapMemberToAuthor(member: GrupoPesquisaMembro): Author | null {
 
   return {
     id: member.id,
+    lattesId: member.lattesId ?? undefined,
     name: member.nome,
     role: formatResearcherRole(member),
     avatar: normalizeApiAssetUrl(member.imageUrl),
@@ -222,7 +223,14 @@ function mapGroupListItem(group: GruposPesquisaResponse): DirectoryGroupItem {
       group.areaConhecimento?.nome ??
       group.areasConhecimento?.[0]?.nome ??
       'Área não informada',
-    status: 'Ativo',
+    status: ({
+      CERTIFICADO: 'Certificado',
+      EM_PREENCHIMENTO: 'Em preenchimento',
+      AGUARDANDO_CERTIFICACAO: 'Aguardando certificação',
+      EXCLUIDO: 'Excluído',
+      INATIVO: 'Inativo',
+      EM_ANALISE: 'Em análise',
+    } as Record<string, string>)[group.situacao] ?? group.situacao,
     uf: group.uf ?? getInstitutionLocation(hostInstitution) ?? '--',
     since: group.anoFormacao ? String(group.anoFormacao) : 'Não informado',
     membersCount: members.length,
@@ -302,6 +310,7 @@ function mapGroupDetail(
     name: group.nome ?? 'Grupo sem nome',
     primaryArea,
     secondaryTag: group.dgpId ? `DGP ${group.dgpId}` : 'Grupo de Pesquisa',
+    dgpId: group.dgpId ?? undefined,
     description: group.repercussao ?? 'Descrição não informada.',
     stats: {
       members: metrics?.totais?.pesquisadores ?? members.length,
@@ -352,6 +361,13 @@ function buildResearchGroupsSearchParams(
     page: String(page),
     size: String(size),
   })
+  if (filters.nome) params.set('nome', filters.nome)
+  if (filters.uf) params.set('uf', filters.uf)
+  if (filters.areaConhecimentoId) {
+    params.set('areaConhecimentoId', filters.areaConhecimentoId)
+    params.set('incluirSubareas', 'true')
+  }
+  if (filters.situacao) params.set('situacao', filters.situacao)
 
   if (filters.ordenarPor) {
     params.set('ordenarPor', filters.ordenarPor)
@@ -387,25 +403,20 @@ export async function getFeaturedResearchGroups(size = 6) {
 }
 
 export async function getResearchGroups(filters: ResearchGroupsFilters = {}) {
-  const firstPage = await fetchResearchGroupsPage(
-    1,
-    RESEARCH_GROUPS_PAGE_SIZE,
-    filters,
-  )
-  const remainingPages = Array.from(
-    { length: Math.max(0, firstPage.meta.totalPages - 1) },
-    (_, index) => index + 2,
-  )
+  const result = await fetchResearchGroupsPage(filters.page ?? 1, 10, filters)
+  return { data: result.data.map(mapGroupListItem), meta: result.meta }
+}
 
-  const remainingGroups = await Promise.all(
-    remainingPages.map((page) =>
-      fetchResearchGroupsPage(page, RESEARCH_GROUPS_PAGE_SIZE, filters),
+export async function getKnowledgeAreas() {
+  const results = await Promise.all(
+    ['GRANDE_AREA', 'AREA'].map((tipo) =>
+      fetchJson<PaginatedAreaConhecimentoResponse>(
+        `/area-conhecimento?size=0&ordenarPor=nome&tipo=${tipo}`,
+      ),
     ),
   )
-
-  return [firstPage, ...remainingGroups]
-    .flatMap((page) => page.data)
-    .map(mapGroupListItem)
+  return results.flatMap((result) => result.data)
+    .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
 }
 export async function getResearchGroupsMetrics(): Promise<ResearchGroupsDirectoryMetrics> {
   const metrics = await fetchJson<MetricasGruposPesquisaResponse>(

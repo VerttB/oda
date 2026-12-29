@@ -5,33 +5,17 @@ import {
   CreateGruposPesquisaRequest,
   SIMCC_INSTITUTIONS,
   UpdateGruposPesquisaRequest,
+  getPagination,
+  buildPaginationMeta,
 } from '@oda/shared-types';
 import { FindAllGruposPesquisaDto } from './dto/find-all-grupos-pesquisa.dto';
-import { Prisma, Situacao, TipoRelacaoGrupoInstituicao } from '@oda/database';
+import { Prisma, Situacao, TipoRelacaoGrupoInstituicao, SIMCC_SEDE_WHERE } from '@oda/database';
 import { LangchainGatewayService } from '../langchain/langchain.service';
 import { toGrupoPesquisaResponse } from './grupos-pesquisa.response';
-import { findIdsByAccentInsensitiveText } from '@/common/database/accent-insensitive-search';
+import { validateSearchQuery, withoutSearchControls } from '@/common/search/semantic-query';
+import { searchNamePage } from '@/common/search/name-page';
+import { groupNameSearchSource } from './search/name-search';
 const GRUPOS_PESQUISA_LIST_CACHE_KEY = 'grupos-pesquisa:list:v3';
-
-const SIMCC_INSTITUICOES: Prisma.InstituicaoWhereInput = {
-  OR: [
-    { sigla: { in: SIMCC_INSTITUTIONS.filter(item => item.sigla !== 'FIOCRUZ').map(item => item.sigla) } },
-    { sigla: { startsWith: 'IFBA -', mode: 'insensitive' } },
-    { sigla: 'FIOCRUZ', nome: { contains: 'Moniz', mode: 'insensitive' } },
-  ],
-};
-
-const getPagination = (query?: { page?: number; size?: number }) => {
-  const page = query?.page ?? 1;
-  const size = query?.size ?? 30;
-
-  return {
-    page,
-    size,
-    skip: (page - 1) * size,
-    take: size === 0 ? undefined : size,
-  };
-};
 
 const grupoPesquisaInclude = {
   instituicoes: { include: { instituicao: { include: { estado: true } } } },
@@ -83,6 +67,12 @@ export class GruposPesquisaService {
   }
 
   private async list(query?: FindAllGruposPesquisaDto, simcc = false) {
+    if (query?.q && !query.modoBusca) query = { ...query, modoBusca: 'textual' };
+    validateSearchQuery(query);
+    const nameQuery = query?.nome ?? (query?.modoBusca === 'textual' ? query.q : undefined);
+    if (query && nameQuery && query.modoBusca !== 'semantica') {
+      return this.listByName(query, nameQuery, simcc);
+    }
     const where: Prisma.GrupoPesquisaWhereInput = {};
     const andConditions: Prisma.GrupoPesquisaWhereInput[] = [];
     const pagination = getPagination(query);
@@ -96,16 +86,23 @@ export class GruposPesquisaService {
       if (query.situacao) {
         where.situacao = query.situacao;
       }
-      if (query.nome) {
-        where.id = {
-          in: await findIdsByAccentInsensitiveText(this.prismaService, 'grupoPesquisa', query.nome),
-        };
-      }
       if (query.anoFormacao) {
         where.anoFormacao = query.anoFormacao;
       }
       if (query.areaConhecimentoId) {
-        where.areaConhecimentoId = query.areaConhecimentoId;
+        if (query.incluirSubareas) {
+          const areas = await this.prismaService.$queryRaw<{ id: string }[]>`
+            WITH RECURSIVE descendentes AS (
+              SELECT id FROM public.area_conhecimento WHERE id = ${query.areaConhecimentoId}
+              UNION
+              SELECT a.id FROM public.area_conhecimento a
+              JOIN descendentes d ON a.area_pai_id = d.id
+            ) SELECT id FROM descendentes
+          `;
+          where.areaConhecimentoId = { in: areas.map(area => area.id) };
+        } else {
+          where.areaConhecimentoId = query.areaConhecimentoId;
+        }
       }
       if (query.estadoId) {
         andConditions.push({
@@ -123,7 +120,7 @@ export class GruposPesquisaService {
       const vinculo: Prisma.GrupoPesquisaInstituicaoWhereInput = {
         tipoRelacao: TipoRelacaoGrupoInstituicao.SEDE,
         ...(query?.instituicaoId ? { instituicaoId: query.instituicaoId } : {}),
-        ...(simcc ? { instituicao: SIMCC_INSTITUICOES } : {}),
+        ...(simcc ? SIMCC_SEDE_WHERE : {}),
       };
       andConditions.push({ instituicoes: { some: vinculo } });
     }
@@ -131,7 +128,35 @@ export class GruposPesquisaService {
       where.AND = andConditions;
     }
 
-    if (Object.keys(where).length > 0 || pagination.page > 1 || pagination.size !== 30 || hasCustomOrdering) {
+    if (query?.modoBusca === 'semantica') {
+      const filters = withoutSearchControls(query as unknown as Record<string, unknown>);
+      if (simcc) {
+        filters.simcc = true;
+        filters.simccSiglas = SIMCC_INSTITUTIONS
+          .filter(item => item.sigla !== 'FIOCRUZ')
+          .map(item => item.sigla);
+      }
+      const { results, totalItems } = await this.langchainService.semanticSearch(
+        query.q!, 'GRUPO_PESQUISA', pagination.size, pagination.skip, filters,
+      );
+      const ids = results.map(result => result.sourceId);
+      const grupos = ids.length === 0 ? [] : await this.prismaService.grupoPesquisa.findMany({
+        where: { id: { in: ids } },
+        include: grupoPesquisaInclude,
+        omit: { criadoEm: true, atualizadoEm: true },
+      });
+      const gruposPorId = new Map(grupos.map(grupo => [grupo.id, grupo]));
+
+      return {
+        data: ids.flatMap(id => {
+          const grupo = gruposPorId.get(id);
+          return grupo ? [toGrupoPesquisaResponse(grupo)] : [];
+        }),
+        meta: buildPaginationMeta(pagination, totalItems),
+      };
+    }
+
+    if (Object.keys(where).length > 0 || !pagination.isDefault || hasCustomOrdering) {
       const [data, totalItems] = await Promise.all([
         this.prismaService.grupoPesquisa.findMany({
           where,
@@ -143,16 +168,9 @@ export class GruposPesquisaService {
         }),
         this.prismaService.grupoPesquisa.count({ where }),
       ]);
-      const totalPages = pagination.size === 0 ? 1 : Math.ceil(totalItems / pagination.size);
-
       return {
         data: data.map(toGrupoPesquisaResponse),
-        meta: {
-          page: pagination.page,
-          size: pagination.size,
-          totalItems,
-          totalPages,
-        },
+        meta: buildPaginationMeta(pagination, totalItems),
       };
     }
 
@@ -167,44 +185,21 @@ export class GruposPesquisaService {
         }),
         this.prismaService.grupoPesquisa.count(),
       ]);
-      const totalPages = pagination.size === 0 ? 1 : Math.ceil(totalItems / pagination.size);
-
       return {
         data: data.map(toGrupoPesquisaResponse),
-        meta: {
-          page: pagination.page,
-          size: pagination.size,
-          totalItems,
-          totalPages,
-        },
+        meta: buildPaginationMeta(pagination, totalItems),
       };
     });
   }
 
-  async buscaSemantica(query: string, page?: number, size?: number) {
-    const pageNum = page ? Number(page) : 1;
-    const sizeNum = size ? Number(size) : 30;
-    const offset = (pageNum - 1) * sizeNum;
-
-    const { results, totalItems } = await this.langchainService.semanticSearch(query, 'GRUPO_PESQUISA', sizeNum, offset);
-    const ids = results.map(r => r.sourceId);
-
-    if (ids.length === 0) {
-      return { data: [], meta: { page: pageNum, size: sizeNum, totalItems: 0, totalPages: 0 } };
-    }
-
-    const grupos = await this.prismaService.grupoPesquisa.findMany({
-      where: { id: { in: ids } },
-      include: grupoPesquisaInclude,
-    });
-
-    const data = ids.flatMap(id => {
-      const grupo = grupos.find(g => g.id === id);
-      return grupo ? [toGrupoPesquisaResponse(grupo)] : [];
-    });
-    const totalPages = Math.ceil(totalItems / sizeNum);
-
-    return { data, meta: { page: pageNum, size: sizeNum, totalItems, totalPages } };
+  private async listByName(query: FindAllGruposPesquisaDto, name: string, simcc: boolean) {
+    const { data, meta } = await searchNamePage(this.prismaService, query, name, groupNameSearchSource(query, simcc),
+      (tx, ids) => tx.grupoPesquisa.findMany({
+        where: { id: { in: ids } }, include: grupoPesquisaInclude,
+        omit: { criadoEm: true, atualizadoEm: true },
+      }),
+    );
+    return { data: data.map(toGrupoPesquisaResponse), meta };
   }
 
   async findOne(id: string) {

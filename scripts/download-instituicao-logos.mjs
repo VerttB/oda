@@ -1,8 +1,9 @@
-import { access, mkdir, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import { PrismaClient, prismaConfig } from '../shared/database/dist/index.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { detectImageFormat, getImageStorage } from '../shared/storage/dist/index.js';
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const targetDir = path.join(rootDir, 'apps', 'api', 'static', 'instituicoes');
 async function pathExists(targetPath) {
@@ -41,6 +42,15 @@ async function getLogoInstituicao(nomeInstituicao) {
   return imageUrl?.replace(/^http:\/\//i, 'https://') || null;
 }
 
+async function publishInstitutionImage(buffer, targetPath) {
+  const storage = getImageStorage();
+  if (storage.driver !== 's3') return;
+  const svg = path.extname(targetPath).toLowerCase() === '.svg';
+  if (svg && !/<svg[\s>]/i.test(buffer.toString('utf8', 0, 2048))) throw new Error('SVG invalido.');
+  const contentType = svg ? 'image/svg+xml' : detectImageFormat(buffer).contentType;
+  await storage.putImage(`instituicoes/${path.basename(targetPath)}`, buffer, contentType, true);
+}
+
 async function downloadImage(imageUrl, targetPath) {
   const response = await fetch(imageUrl, {
     headers: {
@@ -54,6 +64,7 @@ async function downloadImage(imageUrl, targetPath) {
 
   const buffer = Buffer.from(await response.arrayBuffer());
   await writeFile(targetPath, buffer);
+  await publishInstitutionImage(buffer, targetPath);
 }
 
 async function main() {
@@ -87,6 +98,7 @@ async function main() {
         const destino = path.join(targetDir, arquivo);
 
         if (await pathExists(destino)) {
+          if (getImageStorage().driver === 's3') await publishInstitutionImage(await readFile(destino), destino);
           console.log(`Pulando imagem ja existente: ${arquivo}`);
           ignoradas += 1;
           continue;

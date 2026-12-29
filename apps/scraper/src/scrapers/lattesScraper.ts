@@ -1,7 +1,7 @@
 import { PlaywrightCrawler, log } from 'crawlee';
 import { Page } from 'playwright';
 import { LattesParser } from '../parsers/lattesParser';
-import { createCrawlerConfig, createCrawlerOptions, SCRAPER_SETTINGS, LATTES_URL, CRAWLER_STORAGE_DIRS, IMAGE_DIR, LATTES_DATA_DIR, purgeCrawlerStorage, saveJson } from '../common/config';
+import { createCrawlerConfig, createCrawlerOptions, SCRAPER_SETTINGS, LATTES_URL, CRAWLER_STORAGE_DIRS, LATTES_DATA_DIR, purgeCrawlerStorage, saveJson } from '../common/config';
 import { memorySnapshot } from '../common/scraperMetrics';
 import { prisma, db } from '../common/database';
 import { FilaExtracaoStatus, TipoErroColeta, StatusSessao, StatusItemLog, TipoEntidadeLog, ModuloSistema, ModoExecucao, SharedPipelineLogger, PipelineEtapa } from '@oda/database';
@@ -10,6 +10,7 @@ import * as path from 'path';
 import * as cheerio from 'cheerio';
 import { captureLattesSearchFailure, submitLattesSearch } from '../common/lattesSearchNavigation';
 import { randomUUID } from 'node:crypto';
+import { downloadProfileImage } from '../common/profile-image';
 
 const parser = new LattesParser();
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -71,33 +72,6 @@ function chunkArray<T>(items: T[], size: number): T[][] {
     return chunks;
 }
 
-async function downloadProfileImage(page: Page, lattesId: string): Promise<boolean> {
-    try {
-        const imgElement = page.locator('img.foto').first();
-        if (await imgElement.count()) {
-            const src = await imgElement.getAttribute('src');
-            if (src) {
-                const absoluteUrl = new URL(src, page.url()).href;
-                const response = await page.request.get(absoluteUrl, { timeout: 15000 });
-                try {
-                    if (response.ok()) {
-                        const buffer = await response.body();
-                        const imgPath = path.join(IMAGE_DIR, `${lattesId}.jpg`);
-                        await fs.promises.writeFile(imgPath, buffer);
-                        log.info(`[Lattes] Imagem salva para ID ${lattesId}`);
-                        return true;
-                    }
-                } finally {
-                    await response.dispose();
-                }
-            }
-        }
-    } catch (e: any) {
-        log.warning(`[Lattes] Não foi possível baixar imagem para ID ${lattesId}: ${e.message}`);
-    }
-    return false;
-}
-
 async function closeModal(page: Page) {
     try {
         await page.keyboard.press('Escape');
@@ -141,6 +115,10 @@ type LattesBatchOptions = {
     persistLifecycle?: boolean;
     reportProgress?: LattesProgressReporter;
     executionId?: string;
+    signal?: AbortSignal;
+    imageVersion?: string;
+    fileName?: string;
+    publishJson?: (data: unknown, id: string) => Promise<number>;
 };
 
 // HTML e DOM do Cheerio ficam restritos ao parsing sincrono, sem atravessar awaits.
@@ -452,10 +430,16 @@ async function runLattesScraperBatch(
                     }
                     const finalId = parsed.data.lattesId;
                     if (finalId) {
-                        await reportProgress({ etapa: 'SALVANDO_JSON', percentual: 85, paginaAtual: pageNumber, paginasTotal: totalPages });
-                        const jsonBytes = saveJson(parsed.data, LATTES_DATA_DIR, finalId);
                         await reportProgress({ etapa: 'BAIXANDO_IMAGEM', percentual: 92, paginaAtual: pageNumber, paginasTotal: totalPages });
-                        const imagemBaixada = await downloadProfileImage(openedPopup, finalId);
+                        const imageUrl = await downloadProfileImage(openedPopup, finalId, () => {
+                            if (batchOptions.signal?.aborted) throw new Error('Lock do job perdido; tentativa interrompida.');
+                        }, batchOptions.signal, batchOptions.imageVersion);
+                        const imagemBaixada = imageUrl !== null;
+                        await reportProgress({ etapa: 'SALVANDO_JSON', percentual: 95, paginaAtual: pageNumber, paginasTotal: totalPages });
+                        const jsonData = { ...parsed.data, imageUrl };
+                        const jsonBytes = batchOptions.publishJson
+                            ? await batchOptions.publishJson(jsonData, finalId)
+                            : saveJson(jsonData, LATTES_DATA_DIR, finalId);
                         const tempoMs = Math.round(performance.now() - startTimer);
                         log.info(`✅ [Lattes] Sucesso: ${name} (ID: ${finalId})`);
                         if (persistLifecycle && targetLattesId) await db.updatePesquisadorQueueStatus(targetLattesId, FilaExtracaoStatus.CONCLUIDO);
@@ -466,7 +450,7 @@ async function runLattesScraperBatch(
                         producoesExtraidas += parsed.producoesExtraidas;
                         collectedResults.set(request.uniqueKey, {
                             lattesId: finalId,
-                            arquivoJson: `${finalId}.json`,
+                            arquivoJson: batchOptions.fileName ?? `${finalId}.json`,
                             tamanhoTotalBytes: jsonBytes,
                             producoesExtraidas: parsed.producoesExtraidas,
                             imagemBaixada,
@@ -514,7 +498,18 @@ async function runLattesScraperBatch(
         },
     }, crawlerConfig);
 
+    let abortCleanup: Promise<void> | undefined;
+    const abort = () => {
+        crawler.stop('Lock perdido; encerrando a coleta.');
+        abortCleanup = crawler.browserPool.destroy().catch(error => {
+            log.warning('[Lattes] Falha ao fechar navegador após perda do lock.', { erro: String(error) });
+        });
+    };
+    batchOptions.signal?.addEventListener('abort', abort, { once: true });
+    if (batchOptions.signal?.aborted) abort();
+
     try {
+        if (batchOptions.signal?.aborted) throw new Error('Lock do job perdido; tentativa interrompida.');
         await crawler.addRequests(targets.map(target => ({
             url: LATTES_URL,
             userData: { name: target.nome, targetLattesId: target.lattesId },
@@ -522,6 +517,7 @@ async function runLattesScraperBatch(
         })));
 
         await crawler.run();
+        if (batchOptions.signal?.aborted) throw new Error('Lock do job perdido; tentativa interrompida.');
         if (!persistLifecycle) {
             const failure = failures.values().next().value;
             if (failure) throw failure;
@@ -534,18 +530,20 @@ async function runLattesScraperBatch(
         }
         throw error;
     } finally {
+        batchOptions.signal?.removeEventListener('abort', abort);
         onFinished({ pesquisadoresExtraidos, pesquisadoresComErro, tamanhoTotalBytes, producoesExtraidas, retries: totalRetries });
-        await crawler.browserPool.destroy();
+        if (abortCleanup) await abortCleanup;
+        else await crawler.browserPool.destroy();
         log.info(`[Lattes] Lote ${batchInfo.index}/${batchInfo.total} encerrado`, { tempoMs: Math.round(performance.now() - batchStartedAt), pesquisadoresExtraidos, pesquisadoresComErro, tamanhoTotalBytes, producoesExtraidas, retries: totalRetries, pid: process.pid, ...memorySnapshot() });
     }
     return [...collectedResults.values()];
 }
 
-export async function collectLattesResearcher(target: LattesTarget, reportProgress: LattesProgressReporter = async () => {}) {
+export async function collectLattesResearcher(target: LattesTarget, reportProgress: LattesProgressReporter = async () => {}, signal?: AbortSignal, publication?: Pick<LattesBatchOptions, 'imageVersion' | 'fileName' | 'publishJson'>) {
     await reportProgress({ etapa: 'INICIANDO', percentual: 0, paginaAtual: null, paginasTotal: null });
     const results = await runLattesScraperBatch(
         [target], null, null, { index: 1, total: 1 }, () => {},
-        { persistLifecycle: false, reportProgress, executionId: `bull-${randomUUID()}` },
+        { persistLifecycle: false, reportProgress, executionId: `bull-${randomUUID()}`, signal, ...publication },
     );
     return results[0];
 }
@@ -567,18 +565,20 @@ export async function runLattesScraper(names: string[] = [], pipelineLoggerPrev?
         const pending = await prisma.filaExtracaoPesquisador.findMany({
             where: { status: FilaExtracaoStatus.PENDENTE },
             take: SCRAPER_SETTINGS.lattes.take,
-            select: { nome: true, lattesId: true },
+            select: { nome: true, lattesId: true, versaoColeta: true },
         });
         if (pending.length === 0) {
             log.info("[Lattes] Nenhum pesquisador pendente na fila.");
             return;
         }
+        if (pending.some(row => row.versaoColeta > 0n)) throw new Error('Recoletas versionadas devem ser executadas pela fila BullMQ Lattes.');
         targets = pending.map(p => ({ nome: p.nome, lattesId: p.lattesId }));
     } else {
         for (const name of names) {
             const row = await prisma.filaExtracaoPesquisador.findFirst({
                 where: { nome: name }
             });
+            if (row && row.versaoColeta > 0n) throw new Error('Recoletas versionadas devem ser executadas pela fila BullMQ Lattes.');
             targets.push({ nome: name, lattesId: row ? row.lattesId : '' });
         }
     }
